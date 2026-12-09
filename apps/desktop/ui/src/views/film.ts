@@ -3,12 +3,16 @@
 import { el } from "../dom";
 import { api } from "../api";
 import { getState, go, reload, showError } from "../app";
-import { formatDisplay } from "../time";
+import { formatDisplay, formatLogDate } from "../time";
 import { startAddForFilm } from "./add";
 import { certificationBadge } from "../cert-badge";
-import { formatFamilyBadge } from "../format-family";
-import { formatFlagsRow } from "../format-flags";
-import type { Certifications, FilmPage, FilmStats } from "../types";
+import {
+  logTag,
+  renderLogFormatBlock,
+  renderLogRating,
+  venueLabel,
+} from "../log-card";
+import type { FilmPage, FilmStats } from "../types";
 
 const IMAGE_BASE = "https://image.tmdb.org/t/p/w342";
 
@@ -52,7 +56,8 @@ function renderHeader(page: FilmPage): HTMLElement {
     ? el("img", { class: "poster film-poster", src: IMAGE_BASE + film.poster_path, alt: "" })
     : el("div", { class: "poster film-poster placeholder" });
 
-  const certs = certificationsLine(film.certifications, getState().settings.selected_board);
+  const board = getState().settings.selected_board;
+  const certs = certificationBadge(board, film.certifications?.[board] ?? null);
   const meta: string[] = [];
   if (film.release_year != null) meta.push(String(film.release_year));
   if (film.runtime_minutes != null) meta.push(`${film.runtime_minutes} min`);
@@ -89,10 +94,6 @@ function renderHeader(page: FilmPage): HTMLElement {
         : ""
     )
   );
-}
-
-function certificationsLine(certs: Certifications | null, region: string): HTMLElement | null {
-  return certificationBadge(region, certs?.[region] ?? null);
 }
 
 function renderActions(page: FilmPage): HTMLElement {
@@ -177,9 +178,8 @@ function renderHistory(page: FilmPage): HTMLElement {
     el(
       "ul",
       { class: "log-list" },
-      ...page.logs.map((log) => {
-        const family = formatFamilyBadge(log.format);
-        return el(
+      ...page.logs.map((log) =>
+        el(
           "li",
           { class: "log-row" },
           el(
@@ -188,23 +188,15 @@ function renderHistory(page: FilmPage): HTMLElement {
             el(
               "div",
               { class: "log-title" },
-              formatDisplay(log.watched_at, log.timezone),
-              log.rewatch ? el("span", { class: "badge rewatch" }, "Rewatch") : "",
-              log.rating
-                ? el("span", { class: "badge" }, log.rating === "up" ? "👍 Liked" : "👎 Disliked")
-                : ""
+              formatLogDate(log.watched_at, log.timezone),
+              logTag(venueLabel(log.venue)),
+              log.rewatch ? logTag("Rewatch") : ""
             ),
-            el(
-              "div",
-              { class: "log-sub" },
-              family,
-              family ? " " : "",
-              el("span", { class: "dim" }, log.format_summary || "—")
-            ),
-            formatFlagsRow(log.format)
+            renderLogFormatBlock(log),
+            renderLogRating(log)
           )
-        );
-      })
+        )
+      )
     )
   );
 }

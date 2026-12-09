@@ -3,24 +3,51 @@
 import { el } from "./dom";
 import { certificationIcon } from "./cert-icons";
 
-/** The board symbol, or its text fallback when no symbol is bundled. */
-export function certificationBadge(region: string, cert: string | null): HTMLElement | null {
-  if (cert == null) return null;
-  const badge = el("span", { class: "cert-badge" });
-  const icon = certificationIcon(region, cert);
+// Authored placeholder, not board artwork: a dashed "NR" mark shown when the
+// selected board has no certification, so a blank spot never reads as a bug.
+const NOT_RATED_ICON = "/cert-icons/not_rated.svg";
+
+/**
+ * The board symbol, its text fallback when no symbol is bundled, or the
+ * "not rated" placeholder when the board has no certification at all, each
+ * followed by the board's region code. `compact` shrinks it for the log-card
+ * signal row; one label covers the symbol and the code.
+ */
+export function certificationBadge(
+  region: string,
+  cert: string | null,
+  compact = false
+): HTMLElement {
+  const notRated = cert == null;
+  const rating = notRated ? "Not rated" : `Rated ${cert}`;
+  const badge = el("span", {
+    class: `cert-badge${compact ? " compact" : ""}${notRated ? " not-rated" : ""}`,
+  });
+  const icon = notRated ? NOT_RATED_ICON : certificationIcon(region, cert);
   if (icon == null) {
-    badge.append(cert);
-    return badge;
+    badge.append(cert == null ? "Not rated" : cert);
+  } else {
+    badge.append(
+      el("img", {
+        class: "cert-icon",
+        src: icon,
+        alt: "",
+        onerror: (e: Event) => {
+          const img = e.currentTarget as HTMLImageElement;
+          img.remove();
+          badge.append(cert == null ? "Not rated" : cert);
+        },
+      })
+    );
   }
-  badge.append(
-    el("img", {
-      class: "cert-icon",
-      src: icon,
-      alt: cert,
-      onerror: (e: Event) => {
-        (e.currentTarget as HTMLImageElement).style.display = "none";
-      },
-    })
+  return el(
+    "span",
+    {
+      class: `certification${compact ? " compact" : ""}`,
+      role: "img",
+      "aria-label": `${rating} (${region})`,
+    },
+    badge,
+    el("span", { class: "cert-region" }, region)
   );
-  return badge;
 }

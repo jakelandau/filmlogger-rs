@@ -160,6 +160,13 @@ export const OFFICIAL_RATING_ICONS: Record<string, Record<string, string>> = {
     "15": "no_15.svg",
     "18": "no_18.svg",
   },
+  "PH": {
+    "G": "ph_g.svg",
+    "PG": "ph_pg.svg",
+    "R-13": "ph_r13.svg",
+    "R-16": "ph_r16.svg",
+    "R-18": "ph_r18.svg",
+  },
   "SG": {
     "G": "sg_g.svg",
     "PG": "sg_pg.svg",

@@ -114,15 +114,6 @@ h3 {
   min-width: 0;
 }
 
-/* The edit action sits on the title line so every line below can use the full
-   width of the row, including the space under the button. */
-.log-title-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
 .log-title {
   font-weight: 600;
   min-width: 0;
@@ -133,34 +124,10 @@ h3 {
   font-size: 13px;
 }
 
-.log-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-}
-
-.log-meta .rating {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 15px;
-}
-
 .cert-badge .cert-icon {
   height: 34px;
   width: auto;
   vertical-align: -9px;
-}
-
-.log-meta .meta-dot {
-  color: var(--muted);
-  font-size: 16px;
-}
-
-.log-meta .rating-emoji {
-  font-size: 34px;
-  line-height: 1;
 }
 
 .format-family {
@@ -227,16 +194,6 @@ h3 {
   background: #2f2b34;
   color: #b6afc0;
   vertical-align: middle;
-}
-
-.badge.venue-theatre {
-  background: #232d4d;
-  color: #a3b8f0;
-}
-
-.badge.venue-home {
-  background: #1e3a2a;
-  color: #8fd3a6;
 }
 
 .badge.rewatch {
@@ -1103,7 +1060,10 @@ h4 {
   padding: 16px;
 }
 
-.log-row,
+.log-row {
+  align-items: flex-start;
+}
+
 .film-row {
   align-items: center;
 }
@@ -1135,8 +1095,146 @@ h4 {
   font-weight: 600;
 }
 
-.log-sub,
-.log-meta {
+.log-main {
+  gap: 8px;
+}
+
+.log-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.log-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.log-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface-container-high);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+.log-format-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.log-format {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.log-signals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.log-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Two classes so the later `.btn` base cannot restore its outline. */
+.btn.log-edit {
+  margin-left: auto;
+  flex: none;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--fg);
+}
+
+.btn.log-edit:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.log-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--fg);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.log-rating.down {
+  color: var(--muted);
+}
+
+.log-rating .rating-emoji {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.cert-badge {
+  color: #fff;
+}
+
+.cert-badge.compact {
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.cert-badge.compact .cert-icon {
+  height: 24px;
+}
+
+.certification {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.certification.compact {
+  gap: 4px;
+}
+
+.cert-region {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.certification.compact .cert-region {
+  font-size: 11px;
+}
+
+.poster.placeholder {
+  background: var(--surface-container-high);
+}
+
+.log-sub {
   color: var(--muted);
   font-size: 14px;
   line-height: 20px;
@@ -1238,16 +1336,6 @@ select:focus,
   background: var(--surface-container-high);
   color: var(--muted);
   font-size: 12px;
-}
-
-.badge.venue-theatre {
-  background: #29364f;
-  color: #b9c8f5;
-}
-
-.badge.venue-home {
-  background: #263a2e;
-  color: #a8dab5;
 }
 
 .badge.rewatch {

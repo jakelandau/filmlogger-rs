@@ -226,41 +226,25 @@ fun FilmView(
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 shape = MaterialTheme.shapes.large,
             ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(
-                        TimeUtils.display(log.watchedAt, zone),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    if (log.rewatch) {
-                        Spacer(Modifier.height(4.dp))
+                Column(
+                    Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Text(
-                            "Rewatch",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
+                            TimeUtils.logDate(log.watchedAt, zone),
+                            modifier = Modifier.weight(1f, fill = false),
+                            style = MaterialTheme.typography.titleSmall,
                         )
+                        LogTag(venueLabel(log.venue))
+                        if (log.rewatch) LogTag("Rewatch")
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        FormatFamilyBadge(log.format)
-                        if (log.format != null) Spacer(Modifier.width(6.dp))
-                        Text(
-                            log.formatSummary.ifEmpty { "—" },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (formatFlags(log.format).isNotEmpty()) {
-                        Spacer(Modifier.height(4.dp))
-                        FormatFlagsRow(log.format)
-                    }
-                    log.rating?.let {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            if (it == uniffi.filmlogger_rs_ffi.Rating.UP) "👍 Liked" else "👎 Disliked",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    LogFormatBlock(log)
+                    log.rating?.let { LogRating(it) }
                 }
             }
         }
@@ -271,7 +255,7 @@ fun FilmView(
 
 @Composable
 private fun CertificationLine(certs: Certifications?, region: String) {
-    val value = certs?.values?.firstOrNull { it.region == region } ?: return
+    val value = certs?.values?.firstOrNull { it.region == region }
     Spacer(Modifier.height(6.dp))
-    CertificationBadge(value.region, value.rating)
+    CertificationBadge(value?.region ?: region, value?.rating)
 }

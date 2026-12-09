@@ -23,6 +23,14 @@ example `## [0.1.0] - 2026-11-15`.
   and board certifications.
 - Official rating symbols bundled from Wikimedia Commons, with text fallback
   for boards or ratings without an official symbol.
+- Official Philippine (MTRCB) rating symbols — G, PG, R-13, R-16, and R-18 —
+  on both platforms, so that board renders its artwork instead of rating text.
+- A generic "not rated" badge (dashed NR mark, announced as "Not rated")
+  replaces the empty space when the selected board has no certification for a
+  film, so a missing board value no longer looks like a broken icon.
+- Rating badges now name the certifying board's region next to the symbol
+  (`PG-13 US`, `13+ CA-QC`, `NR PH`), and screen readers announce it with the
+  rating, so a symbol is attributable without opening Settings.
 - Log filters and sorting on both platforms, plus paginated search and popular
   film results.
 - Expanded statistics breakdowns by month, projection family, screen, medium,
@@ -94,19 +102,19 @@ example `## [0.1.0] - 2026-11-15`.
 - The core `Stats` payload drops the now-unused fields (`first_viewed_at`,
   `last_viewed_at`, `top_films`, `viewings_by_screen`, `ratings.unrated`) and
   returns months oldest first as labelled rows.
-- Log rows put the venue and format information on one line, render the
-  certification symbol and the thumbs up/down emoji larger with a dot separator,
-  and let every line from the date down span the full row width beneath the edit
-  action.
+- Log cards on both platforms group each viewing in four tiers: title with a
+  muted year and a Rewatch tag, the viewing date/time with a Theatre or Home tag,
+  the stored format (family badge, summary, flags), then the rating symbol and
+  reaction with Edit right-aligned below. The date reads as
+  `Mon, 1 Jun 2020 · 08:00`, appending the stored zone id only when it differs
+  from the device zone. A film page's History list reuses the same tiers without
+  certification or Edit. The rating symbol shrinks to 24px on cards, and the
+  thumbs emoji carries a Liked/Disliked word so no signal relies on the image
+  alone.
 - The projection-family pie no longer counts home viewings (the venue cards
   already separate theatre from home), and the certification badge lost its dark
   pill: the symbol is sized by height with its natural width, so wide boards like
   MPA PG-13 stay legible on both platforms.
-- Log rows now show the age rating and reaction as images only: the rating SVG
-  and a same-height thumbs emoji separated by a dot with equal space on both
-  sides, and no text labels (a text fallback remains for boards with no bundled
-  symbol). The rating symbol sits on a translucent light panel, lighter than the
-  row/card surface, and the film page uses the same badge size and fallback.
 - Stats: time of day is now a fourth option in the switchable "Viewings over
   time" section, a Theatre/Home pie chart shows the venue split, and the runtime
   line reads "Total film runtime watched:" centred under the cards.

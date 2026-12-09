@@ -1,7 +1,6 @@
 package ca.jakelandau.filmlogger.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,8 +35,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ca.jakelandau.filmlogger.R
 import coil.compose.AsyncImage
 import uniffi.filmlogger_rs_ffi.Rating
@@ -46,7 +48,6 @@ import uniffi.filmlogger_rs_ffi.WatchLog
 // Density-independent spacing keeps the card rhythm stable across devices.
 private val CardPadding = 16.dp
 private val PosterGap = 16.dp
-private val RowGap = 6.dp
 private val InlineGap = 6.dp
 
 /** The log list: every recorded viewing, filterable and sortable. */
@@ -185,10 +186,14 @@ private fun LogRow(
     selectedBoard: String,
     onEdit: () -> Unit,
 ) {
-    val year = log.releaseYear
-    val title = if (year != null) "${log.title} ($year)" else log.title
-    val cert = certificationFor(log, selectedBoard)
-    val zone = log.timezone?.let { TimeUtils.zone(it) } ?: TimeUtils.systemZone()
+    val title = buildAnnotatedString {
+        append(log.title)
+        log.releaseYear?.let { year ->
+            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                append(" ($year)")
+            }
+        }
+    }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -216,107 +221,41 @@ private fun LogRow(
                     )
                 }
                 Spacer(Modifier.width(PosterGap))
-                Column(Modifier.weight(1f)) {
-                    // Row 1: identity, rewatch state, and the sole card action.
-                    Row(verticalAlignment = Alignment.Top) {
-                        FlowRow(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(InlineGap),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                title,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            if (log.rewatch) {
-                                Text(
-                                    "Rewatch",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                        Text(
-                            "Edit",
-                            modifier = Modifier
-                                .clickable(onClick = onEdit)
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    // Date, venue, and format information share one line,
-                    // matching the desktop row.
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(InlineGap),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            TimeUtils.display(log.watchedAt, zone),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            venueText(log.venue),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        FormatFamilyBadge(log.format)
-                        Text(
-                            log.formatSummary.ifEmpty { "—" },
-                            style = MaterialTheme.typography.bodyMedium,
+                            title,
+                            style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
+                        if (log.rewatch) LogTag("Rewatch")
                     }
-                    if (formatFlags(log.format).isNotEmpty()) {
-                        Spacer(Modifier.height(4.dp))
-                        FormatFlagsRow(log.format)
-                    }
-
-                    // Row 2: content rating and reaction, as images only.
-                    if (cert != null || log.rating != null) {
-                        Spacer(Modifier.height(RowGap))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (cert != null) {
-                                CertificationBadge(selectedBoard, cert)
-                            }
-                            log.rating?.let { rating ->
-                                if (cert != null) {
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        "·",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                }
-                                Text(
-                                    ratingEmoji(rating),
-                                    fontSize = 34.sp,
-                                    lineHeight = 34.sp,
-                                )
-                            }
+                    LogContext(log)
+                    LogFormatBlock(log)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LogSignals(log, selectedBoard)
+                        Spacer(Modifier.weight(1f))
+                        TextButton(
+                            onClick = onEdit,
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) {
+                            Text("Edit", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
             }
         }
     }
-}
-
-/** The film's certification for the user's selected rating board, or null
- *  when unknown (the film has no certifications for that board). */
-private fun certificationFor(log: WatchLog, board: String): String? =
-    log.certifications?.values?.firstOrNull { it.region == board }?.rating
-
-private fun venueText(venue: Venue): String = when (venue) {
-    Venue.THEATRE -> "🎭 Theatre"
-    Venue.HOME -> "🏠 Home"
-}
-
-private fun ratingEmoji(rating: Rating): String = when (rating) {
-    Rating.UP -> "👍"
-    Rating.DOWN -> "👎"
 }

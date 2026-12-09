@@ -173,6 +173,40 @@ export function formatDisplay(iso: string, timeZone?: string | null): string {
   }
 }
 
+/**
+ * The compact log-card stamp: `Mon, 1 Jun 2020 · 08:00`, plus the stored IANA
+ * zone in parentheses when it differs from the device zone. `Intl` and
+ * `java.time` disagree on zone abbreviations, so the id is shown verbatim.
+ */
+export function formatLogDate(
+  iso: string,
+  timeZone?: string | null,
+  deviceZone: string = systemTimeZone()
+): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  try {
+    const zone = timeZone ?? undefined;
+    const date = new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone,
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }).format(d);
+    const time = new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(d);
+    const suffix = timeZone != null && timeZone !== deviceZone ? ` (${timeZone})` : "";
+    return `${date} · ${time}${suffix}`;
+  } catch {
+    return d.toLocaleString();
+  }
+}
+
 export function formatYear(iso: string): string | null {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? null : String(d.getUTCFullYear());

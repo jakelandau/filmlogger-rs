@@ -2,12 +2,14 @@
 // actions. Format labels come from the stored `format_summary`.
 import { el } from "../dom";
 import { getState, go } from "../app";
-import { formatDisplay } from "../time";
-import { formatFamilyBadge } from "../format-family";
-import { formatFlagsRow } from "../format-flags";
 import { applyFilter, defaultFilter, type LogFilter } from "../filters";
-import { certificationBadge } from "../cert-badge";
 import { icon } from "../icons";
+import {
+  logTag,
+  renderLogContext,
+  renderLogFormatBlock,
+  renderLogSignals,
+} from "../log-card";
 import type { WatchLog } from "../types";
 
 const IMAGE_BASE = "https://image.tmdb.org/t/p/w92";
@@ -170,34 +172,11 @@ function renderFilterBar(): HTMLElement {
   return bar;
 }
 
-/// The film's certification for the user's selected rating board, or null
-/// when unknown (the film has no certifications for that board).
-function certificationFor(log: WatchLog, board: string): string | null {
-  return log.certifications?.[board.toUpperCase()] ?? null;
-}
-
 function renderRow(log: WatchLog): HTMLElement {
-  const ratingEmoji =
-    log.rating === "up" ? "👍" : log.rating === "down" ? "👎" : null;
   const board = getState().settings.selected_board;
-  const cert = certificationFor(log, board);
-  const venue = log.venue === "theatre" ? "🎭 Theatre" : "🏠 Home";
   const poster = log.poster_path
     ? el("img", { class: "poster", src: IMAGE_BASE + log.poster_path, alt: "" })
     : el("div", { class: "poster placeholder" });
-  const family = formatFamilyBadge(log.format);
-  const certBadge = certificationBadge(board, cert);
-  const meta: (HTMLElement | string)[] = [];
-  if (certBadge != null) meta.push(certBadge);
-  if (ratingEmoji != null) {
-    if (certBadge != null) meta.push(el("span", { class: "meta-dot" }, "·"));
-    meta.push(el("span", { class: "rating" }, el("span", { class: "rating-emoji" }, ratingEmoji)));
-  }
-  const actions = el(
-    "span",
-    { class: "row-actions" },
-    el("button", { class: "btn", onclick: () => go("edit", log.id) }, "Edit")
-  );
 
   return el(
     "li",
@@ -208,29 +187,23 @@ function renderRow(log: WatchLog): HTMLElement {
       { class: "log-main" },
       el(
         "div",
-        { class: "log-title-row" },
+        { class: "log-title" },
         el(
-          "div",
-          { class: "log-title" },
+          "span",
+          {},
           log.title,
-          log.release_year != null ? el("span", { class: "dim" }, ` (${log.release_year})`) : "",
-          log.rewatch ? el("span", { class: "badge rewatch" }, "Rewatch") : ""
+          log.release_year != null ? el("span", { class: "dim" }, ` (${log.release_year})`) : ""
         ),
-        actions
+        log.rewatch ? logTag("Rewatch") : ""
       ),
+      renderLogContext(log),
+      renderLogFormatBlock(log),
       el(
         "div",
-        { class: "log-sub" },
-        el("span", { class: "dim" }, formatDisplay(log.watched_at, log.timezone)),
-        el("span", { class: "dim" }, " · "),
-        el("span", { class: "badge venue-" + log.venue }, venue),
-        el("span", { class: "dim" }, " · "),
-        family,
-        family ? " " : "",
-        el("span", { class: "dim" }, log.format_summary || "—")
-      ),
-      formatFlagsRow(log.format),
-      meta.length === 0 ? "" : el("div", { class: "log-meta" }, ...meta)
+        { class: "log-footer" },
+        renderLogSignals(log, board),
+        el("button", { class: "btn log-edit", onclick: () => go("edit", log.id) }, "Edit")
+      )
     )
   );
 }

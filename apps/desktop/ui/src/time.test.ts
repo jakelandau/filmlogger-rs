@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   availableTimeZones,
   formatDisplay,
+  formatLogDate,
   fromLocalInput,
   toLocalInput,
 } from "./time";
@@ -41,6 +42,22 @@ describe("time zone conversion", () => {
     expect(display).toContain("08:00");
     expect(display).not.toContain("AM");
     expect(display).not.toContain("PM");
+  });
+
+  it("renders a compact log stamp with the stored zone when it differs", () => {
+    expect(formatLogDate("2020-06-01T12:00:00Z", "America/New_York", "UTC")).toBe(
+      "Mon, 1 Jun 2020 · 08:00 (America/New_York)"
+    );
+  });
+
+  it("omits the zone when the viewing zone matches the device zone", () => {
+    expect(formatLogDate("2020-06-01T12:00:00Z", "America/New_York", "America/New_York")).toBe(
+      "Mon, 1 Jun 2020 · 08:00"
+    );
+  });
+
+  it("returns an unparseable instant unchanged", () => {
+    expect(formatLogDate("not-a-date", "America/New_York", "UTC")).toBe("not-a-date");
   });
 
   it("offers only continent/city IANA zones", () => {

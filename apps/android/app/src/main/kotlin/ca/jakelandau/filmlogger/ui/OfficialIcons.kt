@@ -162,6 +162,13 @@ internal val OFFICIAL_RATING_ICONS: Map<String, Map<String, String>> = mapOf(
         "15" to "no_15.svg",
         "18" to "no_18.svg",
     ),
+    "PH" to mapOf(
+        "G" to "ph_g.svg",
+        "PG" to "ph_pg.svg",
+        "R-13" to "ph_r13.svg",
+        "R-16" to "ph_r16.svg",
+        "R-18" to "ph_r18.svg",
+    ),
     "SG" to mapOf(
         "G" to "sg_g.svg",
         "PG" to "sg_pg.svg",

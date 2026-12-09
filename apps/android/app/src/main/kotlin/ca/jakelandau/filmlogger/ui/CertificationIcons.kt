@@ -1,7 +1,9 @@
 package ca.jakelandau.filmlogger.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -14,11 +16,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 
@@ -27,6 +34,10 @@ import coil.compose.AsyncImagePainter
 // icon in Settings.
 private const val OFFICIAL = "file:///android_asset/cert-icons/official/"
 private const val FLAGS = "file:///android_asset/cert-icons/flags/"
+
+// Authored placeholder, not board artwork: a dashed "NR" mark shown when the
+// selected board has no certification, so a blank spot never reads as a bug.
+private const val NOT_RATED_ICON = "file:///android_asset/cert-icons/not_rated.svg"
 
 fun boardFlagUrl(region: String): String =
     FLAGS + region.lowercase() + ".svg"
@@ -39,8 +50,7 @@ fun certificationIconUrl(region: String, rating: String): String? {
 }
 
 @Composable
-fun CertificationIcon(region: String, rating: String, height: Dp = 18.dp) {
-    val url = certificationIconUrl(region, rating) ?: return
+private fun AssetIcon(url: String, height: Dp) {
     // The SVG aspect is unknown until it decodes; start at 2:1 (the widest
     // common board, e.g. MPA PG-13 at 1.97:1) and correct after decode so the
     // image box hugs the symbol instead of padding it with empty space.
@@ -70,25 +80,51 @@ fun BoardFlagIcon(region: String) {
 }
 
 /**
- * The board symbol (or its text fallback) on the shared light panel; log rows
- * and the film page use the same size and fallback rules.
+ * The board symbol, its text fallback when no symbol is bundled, or the
+ * "not rated" placeholder when the board has no certification at all, each
+ * followed by the board's region code; log rows and the film page share these
+ * rules. `compact` is the log-card size; one description covers symbol and code.
  */
 @Composable
-fun CertificationBadge(region: String, rating: String, height: Dp = 34.dp) {
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color.White.copy(alpha = 0.18f))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+fun CertificationBadge(region: String, rating: String?, height: Dp = 34.dp, compact: Boolean = false) {
+    val iconUrl = rating?.let { certificationIconUrl(region, it) }
+    val text = if (rating == null) "Not rated" else "Rated $rating"
+    Row(
+        modifier = Modifier.clearAndSetSemantics { contentDescription = "$text ($region)" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
     ) {
-        if (certificationIconUrl(region, rating) != null) {
-            CertificationIcon(region, rating, height)
-        } else {
-            Text(
-                rating,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(if (compact) 4.dp else 6.dp))
+                .background(Color.White.copy(alpha = 0.18f))
+                .padding(
+                    horizontal = if (compact) 4.dp else 6.dp,
+                    vertical = if (compact) 1.dp else 2.dp,
+                ),
+        ) {
+            when {
+                rating == null -> AssetIcon(NOT_RATED_ICON, height)
+                iconUrl != null -> AssetIcon(iconUrl, height)
+                else -> Text(
+                    rating,
+                    style = if (compact) {
+                        MaterialTheme.typography.bodySmall
+                    } else {
+                        MaterialTheme.typography.bodyLarge
+                    },
+                    color = Color.White,
+                )
+            }
         }
+        Text(
+            region,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = if (compact) 11.sp else 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

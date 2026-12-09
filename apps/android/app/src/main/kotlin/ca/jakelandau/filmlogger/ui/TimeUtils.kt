@@ -6,6 +6,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * Conversions between stored RFC 3339 UTC instants and wall-clock values in a
@@ -14,6 +15,8 @@ import java.time.format.DateTimeFormatter
 object TimeUtils {
     private val localFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
     private val displayFormatter = DateTimeFormatter.ofPattern("MMMM d, yyyy, HH:mm zzz")
+    private val logDateFormatter = DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)
+    private val logTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 
     fun systemZone(): ZoneId = ZoneId.systemDefault()
 
@@ -55,6 +58,21 @@ object TimeUtils {
     /** An instant rendered in `zone` as `Month d, yyyy, HH:mm`. */
     fun display(iso: String, zone: ZoneId = systemZone()): String =
         parse(iso, zone)?.format(displayFormatter) ?: iso
+
+    /**
+     * The compact log-card stamp: `Mon, 1 Jun 2020 · 08:00`, plus the stored
+     * zone id in parentheses when it differs from the device zone. The id is
+     * shown verbatim because abbreviations differ between platforms.
+     */
+    fun logDate(
+        iso: String,
+        zone: ZoneId = systemZone(),
+        deviceZone: ZoneId = systemZone(),
+    ): String {
+        val zoned = parse(iso, zone) ?: return iso
+        val suffix = if (zone != deviceZone) " (${zone.id})" else ""
+        return "${logDateFormatter.format(zoned)} · ${logTimeFormatter.format(zoned)}$suffix"
+    }
 
     /** The UTC calendar year of an instant, or null if it cannot be parsed. */
     fun year(iso: String): Int? =

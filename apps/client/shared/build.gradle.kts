@@ -1,0 +1,107 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+
+plugins {
+    alias(libs.plugins.kotlinMultiplatform)
+    alias(libs.plugins.androidKmpLibrary)
+    alias(libs.plugins.composeMultiplatform)
+    alias(libs.plugins.composeCompiler)
+}
+
+val repoRoot = rootProject.projectDir.parentFile.parentFile
+val ffiCrateDir = repoRoot.resolve("apps/android/rust")
+val workspaceTargetDir = repoRoot.resolve("target")
+val isWindows = System.getProperty("os.name").startsWith("Windows")
+val hostCdylib = workspaceTargetDir.resolve(
+    if (isWindows) "debug/filmlogger_rs_ffi.dll" else "debug/libfilmlogger_rs_ffi.so",
+)
+val cargoBin = providers.gradleProperty("cargoBin").orElse("cargo").get()
+val tmdbApiKey = providers.gradleProperty("tmdbApiKey").orElse("").get()
+val generatedUniffiDir = layout.buildDirectory.dir("generated/uniffi")
+
+val buildHostCdylib = tasks.register<Exec>("buildHostCdylib") {
+    workingDir = ffiCrateDir
+    if (tmdbApiKey.isNotEmpty()) {
+        environment("TMDB_API_KEY", tmdbApiKey)
+    }
+    commandLine(cargoBin, "build")
+}
+
+val generateUniffiBindings = tasks.register<Exec>("generateUniffiBindings") {
+    workingDir = ffiCrateDir
+    commandLine(
+        cargoBin, "run", "--example", "bindgen",
+        "--", "generate", "-l", "kotlin", "--no-format",
+        "--crate", "filmlogger_rs_ffi",
+        "--out-dir", generatedUniffiDir.get().asFile.absolutePath,
+        hostCdylib.absolutePath,
+    )
+    dependsOn(buildHostCdylib)
+}
+
+kotlin {
+    android {
+        namespace = "ca.jakelandau.filmlogger.shared"
+        compileSdk = libs.versions.androidCompileSdk.get().toInt()
+        minSdk = libs.versions.androidMinSdk.get().toInt()
+
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+        }
+
+        // Shared Compose resources (cert icons, flags) come from this module.
+        androidResources {
+            enable = true
+        }
+    }
+
+    jvm("desktop") {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
+
+    sourceSets {
+        val commonMain = getByName("commonMain")
+        val commonTest = getByName("commonTest")
+        val jvmCommonMain = create("jvmCommonMain") {
+            dependsOn(commonMain)
+            kotlin.srcDir(generatedUniffiDir)
+        }
+        val jvmCommonTest = create("jvmCommonTest") {
+            dependsOn(commonTest)
+        }
+        getByName("androidMain").dependsOn(jvmCommonMain)
+        getByName("desktopMain").dependsOn(jvmCommonMain)
+        getByName("desktopTest").dependsOn(jvmCommonTest)
+
+        commonMain.dependencies {
+            implementation(compose.runtime)
+            implementation(compose.foundation)
+            implementation(compose.material3)
+            implementation(compose.ui)
+            implementation(libs.kotlinx.coroutines.core)
+        }
+
+        jvmCommonMain.dependencies {
+            // Compile against JNA; each platform supplies its runtime artifact.
+            compileOnly(libs.jna)
+        }
+
+        getByName("desktopMain").dependencies {
+            implementation(libs.jna)
+        }
+
+        getByName("androidMain").dependencies {
+            implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
+        }
+
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
+    }
+}
+
+tasks.withType<KotlinCompile>().configureEach {
+    dependsOn(generateUniffiBindings)
+}

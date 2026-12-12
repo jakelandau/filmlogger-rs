@@ -12,76 +12,89 @@ env:
 
 jobs:
   desktop:
-    name: Desktop bundle (${{ matrix.label }})
+    name: Desktop packages (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      # Sequential so each job's updater entry is merged into the release's
-      # existing latest.json (tauri-action appends platforms, it does not
-      # rebuild the manifest), giving windows-x86_64, windows-aarch64,
-      # linux-x86_64, and linux-aarch64.
-      #
-      # Linux is built on 22.04 (glibc 2.35), the oldest supported LTS: an
-      # AppImage does not bundle glibc, so the build host sets the minimum
-      # glibc users need. Do not move these rows to a newer image casually.
-      max-parallel: 1
       matrix:
         include:
           - os: windows-latest
-            label: windows-x86_64
-            args: --target x86_64-pc-windows-msvc --bundles nsis
-          - os: windows-11-arm
-            label: windows-aarch64
-            args: --target aarch64-pc-windows-msvc --bundles nsis
+            label: windows-x64
+            tasks: ":desktopApp:packageMsi"
           - os: ubuntu-22.04
-            label: linux-x86_64
-            args: --target x86_64-unknown-linux-gnu --bundles appimage
+            label: linux-x64
+            tasks: ":desktopApp:packageDeb :desktopApp:packageRpm"
           - os: ubuntu-22.04-arm
-            label: linux-aarch64
-            args: --target aarch64-unknown-linux-gnu --bundles appimage
+            label: linux-arm64
+            tasks: ":desktopApp:packageDeb :desktopApp:packageRpm"
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-java@v6
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: apps/desktop/ui/package-lock.json
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v4
+      - name: Install Android platform for configuration
+        run: sdkmanager --install "platforms;android-37.0" "build-tools;37.0.0"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           prefix-key: v1-rust-${{ matrix.os }}
-      - name: Install UI dependencies
-        run: npm ci --prefix apps/desktop/ui
-      - name: Set desktop version from tag
-        shell: bash
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          node -e "const fs=require('fs');const p='apps/desktop/src-tauri/tauri.conf.json';const c=JSON.parse(fs.readFileSync(p));c.version=process.argv[1];fs.writeFileSync(p,JSON.stringify(c,null,2)+'\n')" "$VERSION"
-      - name: Install Tauri system libraries
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Install Linux packaging tools
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-      - name: Build and attach desktop release
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          sudo apt-get install -y fakeroot rpm
+      - name: Build desktop packages (Windows)
+        if: runner.os == 'Windows'
+        working-directory: apps/client
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          ./gradlew.bat :desktopApp:packageMsi `
+            "-PappVersion=$version" `
+            "-PtmdbApiKey=$env:TMDB_API_KEY" `
+            "-PcargoBin=$((Get-Command cargo).Source)"
+      - name: Build desktop packages (Linux)
+        if: runner.os == 'Linux'
+        working-directory: apps/client
+        shell: bash
+        run: |
+          bash ./gradlew ${{ matrix.tasks }} \
+            -PappVersion="${GITHUB_REF_NAME#v}" \
+            -PtmdbApiKey="$TMDB_API_KEY" \
+            -PcargoBin="$(command -v cargo)"
+      - name: Stage desktop assets
+        shell: bash
+        run: |
+          mkdir -p dist
+          case "${{ matrix.label }}" in
+            windows-x64)
+              find apps/client/desktopApp/build/compose/binaries/main/msi \
+                -name '*.msi' -exec cp {} \
+                "dist/filmlogger-${GITHUB_REF_NAME}-windows-x64.msi" \;
+              ;;
+            linux-x64|linux-arm64)
+              arch="${matrix.label#linux-}"
+              find apps/client/desktopApp/build/compose/binaries/main/deb \
+                -name '*.deb' -exec cp {} \
+                "dist/filmlogger-${GITHUB_REF_NAME}-linux-${arch}.deb" \;
+              find apps/client/desktopApp/build/compose/binaries/main/rpm \
+                -name '*.rpm' -exec cp {} \
+                "dist/filmlogger-${GITHUB_REF_NAME}-linux-${arch}.rpm" \;
+              ;;
+          esac
+          ls -l dist
+      - name: Upload desktop assets
+        uses: actions/upload-artifact@v7
         with:
-          projectPath: apps/desktop/src-tauri
-          tagName: ${{ github.ref_name }}
-          releaseName: FilmLogger ${{ github.ref_name }}
-          releaseBody: "FilmLogger ${{ github.ref_name }}. See the asset list for platform downloads."
-          releaseDraft: false
-          prerelease: false
-          includeUpdaterJson: true
-          args: ${{ matrix.args }}
+          name: desktop-${{ matrix.label }}
+          path: dist/*
+          if-no-files-found: error
 
   android:
-    name: Signed Android release APK
-    needs: desktop
+    name: Signed Android APK
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -105,32 +118,88 @@ jobs:
         run: |
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/filmlogger-release.keystore"
       - name: Assemble signed release APK
-        working-directory: apps/android
+        working-directory: apps/client
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/filmlogger-release.keystore
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          # gradlew is committed without the exec bit (added from Windows), so call it via bash.
           bash ./gradlew \
-            -Dorg.gradle.java.home="$JAVA_HOME" \
             assembleRelease \
+            -PappVersion="${GITHUB_REF_NAME#v}" \
+            -PappVersionName="${GITHUB_REF_NAME#v}" \
+            -PappVersionCode="${{ github.run_number }}" \
             -PtmdbApiKey="$TMDB_API_KEY" \
             -PcargoBin="$(command -v cargo)" \
-            -PndkRoot="$ANDROID_NDK_LATEST_HOME" \
-            -PappVersionName="${GITHUB_REF_NAME#v}" \
-            -PappVersionCode="${{ github.run_number }}"
+            -PndkRoot="$ANDROID_NDK_LATEST_HOME"
       - name: Verify and stage APK
         run: |
-          APK="apps/android/app/build/outputs/apk/release/app-release.apk"
+          APK="apps/client/androidApp/build/outputs/apk/release/androidApp-release.apk"
           test -f "$APK"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
           "$APKSIGNER" verify --print-certs "$APK"
-          cp "$APK" "filmlogger-${GITHUB_REF_NAME}-android.apk"
-      - name: Attach APK to release
+          mkdir -p dist
+          cp "$APK" "dist/filmlogger-${GITHUB_REF_NAME}-android.apk"
+          ls -l dist
+      - name: Upload Android asset
+        uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Publish signed release
+    needs: [desktop, android]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: List assets
+        run: ls -l dist
+      - name: Decode update signing key
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::error::UPDATE_SIGNING_KEY is not set; refusing to publish unsigned updates."
+            exit 1
+          fi
+          printf '%s' "$UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/update-signing-key.pem"
+          embedded=$(grep -o 'PUBLIC_KEY_BASE64 = "[^"]*"' \
+            apps/client/shared/src/jvmCommonMain/kotlin/ca/jakelandau/filmlogger/ui/GitHubUpdater.kt \
+            | cut -d'"' -f2)
+          actual=$(openssl pkey -in "$RUNNER_TEMP/update-signing-key.pem" \
+            -pubout -outform DER | tail -c 32 | base64 -w0)
+          if [ "$actual" != "$embedded" ]; then
+            echo "::error::UPDATE_SIGNING_KEY does not match the public key embedded in GitHubUpdater.kt."
+            exit 1
+          fi
+      - name: Generate and sign checksums
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS
+          openssl pkeyutl -sign -rawin \
+            -inkey "$RUNNER_TEMP/update-signing-key.pem" \
+            -in SHA256SUMS \
+            -out SHA256SUMS.sig
+          openssl pkey -pubout -in "$RUNNER_TEMP/update-signing-key.pem" \
+            -out "$RUNNER_TEMP/update-public-key.pem"
+          openssl pkeyutl -verify \
+            -pubin -inkey "$RUNNER_TEMP/update-public-key.pem" \
+            -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+          ls -l SHA256SUMS SHA256SUMS.sig
+      - name: Publish release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
-          files: filmlogger-${{ github.ref_name }}-android.apk
+          name: FilmLogger ${{ github.ref_name }}
+          body: "FilmLogger ${{ github.ref_name }}. See the asset list for platform downloads."
+          files: dist/*
           generate_release_notes: true
+          draft: false
+          prerelease: false

@@ -31,7 +31,7 @@ fn movie_json(title: &str) -> Value {
         "adult": false,
         "credits": {
             "cast": [
-                { "id": 287, "name": "Brad Pitt", "character": "Tyler Durden", "order": 0 }
+                { "id": 287, "name": "Brad Pitt", "character": "Tyler Durden", "profile_path": "/brad.jpg", "order": 0 }
             ]
         },
         "release_dates": {
@@ -343,7 +343,7 @@ fn stats_breakdowns() {
     assert_eq!(
         stats.viewings_by_month,
         vec![filmlogger_rs::MonthViewings {
-            month: "March 2021".into(),
+            month: "March".into(),
             count: 3
         }]
     );

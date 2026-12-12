@@ -663,6 +663,8 @@ pub struct CastMember {
     pub name: String,
     /// The character played, if known.
     pub character: Option<String>,
+    /// The TMDB profile image path, if known.
+    pub profile_path: Option<String>,
     /// The billing order (0 is top-billed).
     pub order: i32,
 }

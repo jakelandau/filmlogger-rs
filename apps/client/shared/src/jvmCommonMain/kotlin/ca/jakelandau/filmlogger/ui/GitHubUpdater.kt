@@ -1,0 +1,215 @@
+package ca.jakelandau.filmlogger.ui
+
+import ca.jakelandau.filmlogger.APP_VERSION
+import ca.jakelandau.filmlogger.platform
+import com.google.gson.JsonParser
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.Base64
+import org.bouncycastle.math.ec.rfc8032.Ed25519
+
+/** The release artifact this host can install. */
+enum class UpdateArtifactKind(
+    val suffixes: List<String>,
+    val archTokens: List<String>,
+) {
+    WINDOWS_MSI(listOf(".msi"), listOf("x64")),
+    LINUX_DEB(listOf(".deb"), listOf("x64", "arm64")),
+    LINUX_RPM(listOf(".rpm"), listOf("x64", "arm64")),
+    ANDROID_APK(listOf(".apk"), emptyList()),
+}
+
+/** The outcome of a GitHub release check. */
+data class UpdateCheck(
+    val version: String,
+    val artifact: File?,
+    val message: String,
+)
+
+/**
+ * The shared GitHub release client.
+ *
+ * The release publishes a `SHA256SUMS` manifest and a detached Ed25519
+ * signature over that manifest. Only a verified, checksum-matching artifact is
+ * returned; installation stays platform-specific.
+ */
+object GitHubUpdater {
+    private const val REPO = "jakelandau/filmlogger-rs"
+    private const val LATEST_URL = "https://api.github.com/repos/$REPO/releases/latest"
+    private const val SUMS = "SHA256SUMS"
+    private const val SUMS_SIG = "SHA256SUMS.sig"
+
+    // Raw 32-byte Ed25519 public key. The private key lives outside the repo
+    // (`~/.filmlogger/update-signing-key.pem`) and in the UPDATE_SIGNING_KEY
+    // Actions secret; only this public half is embedded.
+    private const val PUBLIC_KEY_BASE64 = "QU+bAxCC36qyDVgpSle9JNwBzdKW/xWqv1UjGR76yOk="
+
+    private data class Release(val tag: String, val assets: Map<String, String>)
+
+    /**
+     * Check the latest release and return a verified artifact when it is newer.
+     *
+     * Blocking network I/O: call from `Dispatchers.IO`.
+     */
+    fun check(
+        currentVersion: String = APP_VERSION,
+        kind: UpdateArtifactKind,
+        archToken: String,
+    ): UpdateCheck {
+        val release = fetchLatestRelease()
+        val version = release.tag.removePrefix("v")
+        if (!UpdateLogic.isNewer(version, currentVersion)) {
+            return UpdateCheck(
+                version = version,
+                artifact = null,
+                message = "FilmLogger is up to date (v$currentVersion).",
+            )
+        }
+
+        val assetName = selectAsset(release.assets.keys, kind, archToken)
+            ?: return UpdateCheck(
+                version = version,
+                artifact = null,
+                message = "The latest release has no ${kind.suffixes.joinToString("/")} " +
+                    "artifact for $archToken.",
+            )
+
+        val sumsUrl = release.assets[SUMS]
+            ?: error("release is missing $SUMS")
+        val signatureUrl = release.assets[SUMS_SIG]
+            ?: error("release is missing $SUMS_SIG")
+        val sums = fetchBytes(sumsUrl)
+        val signature = fetchBytes(signatureUrl)
+        verifySignature(sums, signature)
+
+        val expected = parseChecksums(sums)[assetName]
+            ?: error("$assetName is not listed in $SUMS")
+        val target = File(platform().cacheDirectory, "updates/$assetName")
+        target.parentFile?.mkdirs()
+        fetchToFile(release.assets[assetName] ?: error("missing asset URL"), target)
+        val actual = sha256(target)
+        if (!actual.equals(expected, ignoreCase = true)) {
+            target.delete()
+            error("checksum mismatch for $assetName")
+        }
+        return UpdateCheck(
+            version = version,
+            artifact = target,
+            message = "Downloaded v$version.",
+        )
+    }
+
+    private fun fetchLatestRelease(): Release {
+        val body = fetchBytes(LATEST_URL, acceptJson = true).toString(Charsets.UTF_8)
+        val root = JsonParser.parseString(body).asJsonObject
+        val tag = root.get("tag_name")?.asString ?: error("release has no tag_name")
+        val assets = root.getAsJsonArray("assets")?.mapNotNull { element ->
+            val asset = element.asJsonObject
+            val name = asset.get("name")?.asString ?: return@mapNotNull null
+            val url = asset.get("browser_download_url")?.asString ?: return@mapNotNull null
+            name to url
+        }?.toMap().orEmpty()
+        return Release(tag, assets)
+    }
+
+    /** Pick the artifact whose name carries the requested suffix and arch. */
+    internal fun selectAsset(
+        names: Collection<String>,
+        kind: UpdateArtifactKind,
+        archToken: String,
+    ): String? {
+        if (kind.archTokens.isNotEmpty() && archToken !in kind.archTokens) {
+            return null
+        }
+        val suffixes = kind.suffixes
+        return names
+            .filter { name ->
+                suffixes.any { name.endsWith(it, ignoreCase = true) } &&
+                    (kind.archTokens.isEmpty() ||
+                        name.contains(archToken, ignoreCase = true))
+            }
+            .sorted()
+            .firstOrNull()
+    }
+
+    internal fun parseChecksums(bytes: ByteArray): Map<String, String> =
+        bytes.toString(Charsets.UTF_8)
+            .lineSequence()
+            .mapNotNull { line ->
+                val parts = line.trim().split(Regex("\\s+"), limit = 2)
+                if (parts.size != 2) return@mapNotNull null
+                val name = parts[1].removePrefix("*")
+                parts[0].lowercase() to name
+            }
+            .associate { (hash, name) -> name to hash }
+
+    internal fun verifySignature(
+        message: ByteArray,
+        signature: ByteArray,
+        publicKeyBase64: String = PUBLIC_KEY_BASE64,
+    ) {
+        val publicKey = Base64.getDecoder().decode(publicKeyBase64)
+        val valid = Ed25519.verify(
+            signature,
+            0,
+            publicKey,
+            0,
+            message,
+            0,
+            message.size,
+        )
+        check(valid) { "release checksum signature is invalid" }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun fetchBytes(url: String, acceptJson: Boolean = false): ByteArray {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 60_000
+        connection.instanceFollowRedirects = true
+        connection.setRequestProperty("User-Agent", "FilmLogger-${APP_VERSION}")
+        if (acceptJson) {
+            connection.setRequestProperty("Accept", "application/vnd.github+json")
+        }
+        try {
+            if (connection.responseCode !in 200..299) {
+                error("GitHub returned HTTP ${connection.responseCode}")
+            }
+            return connection.inputStream.use { it.readBytes() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun fetchToFile(url: String, destination: File) {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 120_000
+        connection.instanceFollowRedirects = true
+        connection.setRequestProperty("User-Agent", "FilmLogger-${APP_VERSION}")
+        try {
+            if (connection.responseCode !in 200..299) {
+                error("Download failed with HTTP ${connection.responseCode}")
+            }
+            connection.inputStream.use { input ->
+                destination.outputStream().use { output -> input.copyTo(output) }
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+}

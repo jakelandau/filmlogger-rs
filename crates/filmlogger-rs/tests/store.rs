@@ -233,6 +233,7 @@ fn film_roundtrip_preserves_every_field() {
             id: 819,
             name: "Edward Norton".into(),
             character: Some("Narrator".into()),
+            profile_path: Some("/profile.jpg".into()),
             order: 0,
         }],
         certifications: Some(Certifications::new([("us".to_owned(), "R".to_owned())])),

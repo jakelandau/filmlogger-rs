@@ -456,6 +456,7 @@ struct CastResponse {
     id: i64,
     name: String,
     character: Option<String>,
+    profile_path: Option<String>,
     order: i32,
 }
 
@@ -465,6 +466,7 @@ impl CastResponse {
             id: self.id,
             name: self.name,
             character: self.character,
+            profile_path: self.profile_path,
             order: self.order,
         }
     }

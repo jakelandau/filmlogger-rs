@@ -1,0 +1,14 @@
+# Gradle
+.gradle/
+.kotlin/
+build/
+*/build/
+
+# Local machine config (SDK location, JDK)
+local.properties
+*.iml
+
+# Generated uniffi bindings and staged native libs
+shared/build/generated/
+androidApp/src/main/jniLibs/
+androidApp/build/generated/jniLibs/

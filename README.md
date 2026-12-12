@@ -2,26 +2,25 @@
 
 A monorepo for the **FilmLogger** products — a personal film watch-log backed by
 the [TMDB API](https://developer.themoviedb.org/docs/getting-started) and
-persisted in a single-file SQLite database shared by all products.
-
-Three products live here:
+persisted in a single-file SQLite database shared by every client.
 
 | # | Product | Location | Status |
 |---|---------|----------|--------|
 | 1 | Core library (Rust) | `crates/filmlogger-rs` | Stable |
-| 2 | Desktop app (Windows / Linux) | `apps/desktop` | Stable |
-| 3 | Android native app | `apps/android` | Stable |
+| 2 | Core FFI bridge (uniffi) | `crates/filmlogger-ffi` | Stable |
+| 3 | Compose Multiplatform client (Android + Windows/Linux desktop) | `apps/client` | Stable |
 
 The core library (`filmlogger-rs`) records each film you watch — **when**
 (device-local wall time translated to UTC via the device's current timezone),
 **where** (theatre or home), and other details (notes, denormalized film
 metadata). Films are identified by **IMDB ID** (e.g. `tt0137523`), falling back
-to the TMDB numeric ID when a film has no IMDB ID. Its TMDB client is a
-blocking `reqwest` client, so every app calls it from a worker thread; it is
-platform-agnostic, and the desktop and Android apps consume it directly (the
-Android app through a `uniffi` bridge).
+to the TMDB numeric ID when a film has no IMDB ID. Its TMDB client is a blocking
+`reqwest` client, so every client calls it from a worker thread. Android and
+desktop share the same Kotlin UI, storage rules, and tests; the only differences
+are native chrome, widgets, and platform seams (date/time dialogs, file pickers,
+updater install step, accessibility runtime).
 
-## Quickstart (product 1: `crates/filmlogger-rs`)
+## Quickstart (core library)
 
 ```sh
 # Build
@@ -45,11 +44,55 @@ legacy **API Key** is sent as `?api_key=`. Obtain the key at
 - **Locally** — PowerShell: `$env:TMDB_API_KEY = "..."` · bash/zsh:
   `export TMDB_API_KEY="..."` (set before `cargo build` / `cargo run`).
 - **GitHub Actions / CI-CD** — store it as a repository **secret** named
-  `TMDB_API_KEY`; `.github/workflows/ci.yml` injects it into the build.
+  `TMDB_API_KEY`; the CI and release workflows inject it into the build.
 
 `cargo test` needs no key (it uses a local wiremock server); only the live
 smoke does. The key never lands in git (it lives in your shell locally and in
 a repository secret on CI); `.env` is gitignored.
+
+## Compose client
+
+Prerequisites: JDK 21, the Android SDK with NDK, the
+`aarch64-linux-android` Rust target, and `cargo-ndk`. The Android build also
+needs a TMDB key passed as `-PtmdbApiKey` (Gradle daemons do not inherit shell
+variables). On Windows, set `JAVA_HOME` to the JDK 21 install and run the
+wrapper through `cmd /c` when `bash` resolves to WSL.
+
+```sh
+cd apps/client
+
+# Shared logic tests on the desktop JVM
+bash ./gradlew :shared:desktopTest
+
+# Desktop development run
+bash ./gradlew :desktopApp:run
+
+# Windows MSI / app-image
+bash ./gradlew :desktopApp:packageMsi -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"
+
+# Linux DEB and RPM (run on Linux)
+bash ./gradlew :desktopApp:packageDeb :desktopApp:packageRpm \
+  -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"
+
+# Android debug APK and install (preserves device data)
+bash ./gradlew :androidApp:assembleDebug \
+  -PtmdbApiKey="$TMDB_API_KEY" \
+  -PcargoBin="$(command -v cargo)" \
+  -PndkRoot="$ANDROID_NDK_HOME"
+adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
+```
+
+The Android package id is `ca.jakelandau.filmlogger`; it opens
+`<filesDir>/film_logger.db`. Desktop opens
+`%APPDATA%\ca.jakelandau.filmlogger\watch_log.db` on Windows or
+`$XDG_CONFIG_HOME/ca.jakelandau.filmlogger/watch_log.db` elsewhere. Android
+release in-place updates preserve the database as long as the package id and
+signing key stay unchanged.
+
+Releases publish a Windows MSI, Linux x64/ARM64 DEB and RPM, a signed Android
+APK, and an Ed25519-signed `SHA256SUMS` manifest. The client verifies the
+manifest and artifact before installing. See [`docs/RELEASING.md`](docs/RELEASING.md)
+and [`AGENTS.md`](AGENTS.md) for the full commands and invariants.
 
 ## License
 

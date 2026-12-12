@@ -12,6 +12,16 @@ example `## [0.1.0] - 2026-11-15`.
 
 ### Added
 
+- One Compose Multiplatform client for Android and desktop (Windows x64 and
+  Linux x64/ARM64), sharing every screen, string, filter, statistic, and format
+  helper.
+- A responsive shell: bottom navigation at phone width, a navigation rail on
+  tablets and desktop windows.
+- Signed client updates: the release publishes `SHA256SUMS` and an Ed25519
+  `SHA256SUMS.sig`; the client verifies both before installing a Windows MSI,
+  Linux DEB/RPM, or Android APK.
+- Linux x64/ARM64 `.deb` and `.rpm` packages and a Windows x64 MSI release
+  pipeline.
 - SQLite schema v3 with a `films` table for metadata, favorites, and user state,
   plus migrations from the original single-table watch log.
 - Film library and per-film pages on desktop and Android, including viewing
@@ -35,16 +45,19 @@ example `## [0.1.0] - 2026-11-15`.
   film results.
 - Expanded statistics breakdowns by month, projection family, screen, medium,
   and presentation flag.
+- A Stats breakdown of distinct seen films by their age rating for the board
+  selected in Settings, including an unrated bucket.
 - Native desktop database import/export dialogs and backup-based export/import.
-- CI for the Rust core, desktop UI, and Android APK on Windows x64/ARM64,
-  Linux x64/ARM64, and macOS, plus tagged-release installer builds for Windows
-  and Linux on x86_64 and ARM64 and a signed Android release APK.
-- Linux AppImages are built on Ubuntu 22.04 (glibc 2.35), so they run on the
-  oldest supported LTS and newer distributions rather than requiring a recent
-  glibc.
+- CI for the Rust core, Compose client, and Android APK on Windows x64 and
+  Linux x64/ARM64 (with Rust tests also on macOS), plus tagged-release builds
+  for Windows x64 and Linux x64/ARM64 and a signed Android release APK.
+- Linux DEB and RPM packages are built on Ubuntu 22.04 (glibc 2.35), so they run
+  on the oldest supported LTS and newer distributions rather than requiring a
+  recent glibc.
 - Automatic update checks on launch, plus manual “Check for Updates” buttons
-  on desktop and Android. Releases publish Tauri updater signatures and
-  `latest.json`; Android downloads the release APK and opens the installer.
+  on desktop and Android. Releases publish an Ed25519-signed `SHA256SUMS`
+  manifest; the client verifies the signature and artifact hash before
+  installing the MSI, DEB/RPM, or APK.
 - Signing and release documentation, including the required Actions secrets.
 - Third-party license inventory in `THIRD_PARTY.md`.
 - Home-format presentation flags: 3D Blu-ray is labelled and forced to 3D;
@@ -62,6 +75,13 @@ example `## [0.1.0] - 2026-11-15`.
 
 ### Changed
 
+- Android and desktop now render the same shared Compose UI and use the same
+  shared Kotlin logic; only native chrome, widgets, and platform seams differ.
+- Desktop packaging moved from Tauri to the JDK's jpackage (MSI, DEB, RPM) and
+  no longer depends on a webview or system WebKit.
+- Update checks use the GitHub latest-release API with a signed SHA-256
+  manifest; Android keeps its in-place APK installer, Windows runs the MSI and
+  exits, and Linux hands a verified package to `xdg-open`.
 - The project is now licensed under **AGPL-3.0-or-later** instead of
   LGPL-3.0-or-later, so hosting a modified copy as a network service requires
   offering its source to that service's users. Every shipped dependency is
@@ -81,7 +101,7 @@ example `## [0.1.0] - 2026-11-15`.
 - Android's document picker accepts any file type for import, so a desktop
   export synced through Drive or Downloads can be chosen.
 - Importing a database invalidates each app's cached film and collection data.
-- Desktop database and TMDB commands now all run on Tauri's blocking pool, so a
+- Desktop and Android database and TMDB calls run off the main thread, so a
   list reload, export, or import no longer freezes the window.
 - Reading one viewing or one film page no longer loads the whole library, and
   the Stats tab aggregates without hydrating logs, so large databases open
@@ -118,9 +138,22 @@ example `## [0.1.0] - 2026-11-15`.
 - Stats: time of day is now a fourth option in the switchable "Viewings over
   time" section, a Theatre/Home pie chart shows the venue split, and the runtime
   line reads "Total film runtime watched:" centred under the cards.
+- The Stats month view now aggregates viewings by calendar month across all
+  years, January-first without years, and the "Time of day" option is labelled
+  "Time".
+- Film pages show Favorite only for seen films and Bucket List only for unseen
+  films, with equally sized action buttons and "Log a viewing" for a first
+  viewing.
+- Film pages show the cast as a horizontally scrolling row of portrait cards
+  with the actor's name and character below each photo.
 
 ### Removed
 
+- The Tauri desktop app, its TypeScript/Vite/vitest UI, updater plugins, and
+  contract tests.
+- The legacy Android-only Kotlin/Compose app; `apps/client/androidApp` replaces
+  it with the same package id and database path.
+- Node/npm tooling and the Tauri release jobs.
 - Film tags from the UI, Rust API, FFI surface, and database schema.
 - The duplicate in-content back link on Android's film screen; the app bar's
   back arrow is the single back affordance.

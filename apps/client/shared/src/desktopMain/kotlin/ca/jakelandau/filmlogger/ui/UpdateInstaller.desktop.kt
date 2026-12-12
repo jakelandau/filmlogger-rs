@@ -4,25 +4,31 @@ import java.io.File
 import kotlin.system.exitProcess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import uniffi.filmlogger_rs_ffi.UpdateChannel
 
 actual fun updateInstaller(): UpdateInstaller = DesktopUpdateInstaller
 
 private object DesktopUpdateInstaller : UpdateInstaller {
-    override suspend fun checkAndInstall(): String = withContext(Dispatchers.IO) {
-        val kind = updateKind()
-            ?: return@withContext "Updates are not available for this platform."
-        if (isWindows() && archToken() != "x64") {
-            return@withContext "Windows ARM64 updates are not available."
+    override suspend fun checkAndInstall(channel: UpdateChannel): String =
+        withContext(Dispatchers.IO) {
+            val kind = updateKind()
+                ?: return@withContext "Updates are not available for this platform."
+            if (isWindows() && archToken() != "x64") {
+                return@withContext "Windows ARM64 updates are not available."
+            }
+            val check = GitHubUpdater.check(
+                channel = channel,
+                kind = kind,
+                archToken = archToken(),
+            )
+            val artifact = check.artifact ?: return@withContext check.message
+            val message = install(kind, artifact)
+            if (kind == UpdateArtifactKind.WINDOWS_MSI) {
+                // The MSI replaces this installation; release the files now.
+                exitProcess(0)
+            }
+            message
         }
-        val check = GitHubUpdater.check(kind = kind, archToken = archToken())
-        val artifact = check.artifact ?: return@withContext check.message
-        val message = install(kind, artifact)
-        if (kind == UpdateArtifactKind.WINDOWS_MSI) {
-            // The MSI replaces this installation; release the files now.
-            exitProcess(0)
-        }
-        message
-    }
 
     private fun install(kind: UpdateArtifactKind, artifact: File): String = when (kind) {
         UpdateArtifactKind.WINDOWS_MSI -> {

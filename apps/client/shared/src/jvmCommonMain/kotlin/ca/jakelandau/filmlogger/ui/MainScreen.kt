@@ -48,6 +48,7 @@ import uniffi.filmlogger_rs_ffi.FormatCatalog
 import uniffi.filmlogger_rs_ffi.Logger
 import uniffi.filmlogger_rs_ffi.RatingBoard
 import uniffi.filmlogger_rs_ffi.Stats
+import uniffi.filmlogger_rs_ffi.UpdateChannel
 import uniffi.filmlogger_rs_ffi.WatchLog
 import uniffi.filmlogger_rs_ffi.filmIdFromKey
 import uniffi.filmlogger_rs_ffi.filmKeyOf
@@ -81,6 +82,7 @@ fun MainScreen() {
     var films by remember { mutableStateOf<List<FilmListEntry>>(emptyList()) }
     var stats by remember { mutableStateOf<Stats?>(null) }
     var board by remember { mutableStateOf("US") }
+    var updateChannel by remember { mutableStateOf(UpdateChannel.STABLE) }
     var boards by remember { mutableStateOf<List<RatingBoard>>(emptyList()) }
     var status by remember { mutableStateOf<String?>(null) }
     var tab by remember { mutableStateOf(TABS_LOGS) }
@@ -92,15 +94,18 @@ fun MainScreen() {
     // (resolved collections) are rebuilt from the new data.
     var dataEpoch by remember { mutableStateOf(0) }
 
-    suspend fun refresh(l: Logger) {
+    suspend fun refresh(l: Logger): UpdateChannel {
         val triple = withContext(Dispatchers.IO) {
             Triple(l.list(), l.films(), l.stats())
         }
+        val settings = withContext(Dispatchers.IO) { l.settings() }
         logs = triple.first
         films = triple.second
         stats = triple.third
-        board = withContext(Dispatchers.IO) { l.settings().selectedBoard }
+        board = settings.selectedBoard
+        updateChannel = settings.updateChannel
         boards = withContext(Dispatchers.IO) { l.ratingBoards() }
+        return settings.updateChannel
     }
 
     fun refresh() {
@@ -129,23 +134,20 @@ fun MainScreen() {
     }
 
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            try {
-                updateInstaller().checkAndInstall()
-            } catch (_: Exception) {
-                // The explicit Settings check reports failures; the startup
-                // check stays silent.
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) {
         try {
             val opened = withContext(Dispatchers.IO) { Logger.open(platform().databasePath) }
             val loadedCatalog = withContext(Dispatchers.IO) { opened.formatCatalog() }
             logger = opened
             catalog = loadedCatalog
-            refresh(opened)
+            val channel = refresh(opened)
+            withContext(Dispatchers.IO) {
+                try {
+                    updateInstaller().checkAndInstall(channel)
+                } catch (_: Exception) {
+                    // The explicit Settings check reports failures; the startup
+                    // check stays silent.
+                }
+            }
         } catch (t: Throwable) {
             // `LoggerException` carries the domain error; anything else (a
             // JNA `UnsatisfiedLinkError`, a Rust panic surfaced as

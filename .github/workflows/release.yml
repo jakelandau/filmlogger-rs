@@ -11,8 +11,39 @@ env:
   TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
 
 jobs:
+  prepare:
+    name: Prepare release metadata
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.vars.outputs.version }}
+      msi_version: ${{ steps.vars.outputs.msi_version }}
+      linux_version: ${{ steps.vars.outputs.linux_version }}
+      prerelease: ${{ steps.vars.outputs.prerelease }}
+    steps:
+      - name: Derive app and package versions
+        id: vars
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ "$version" == *-* ]]; then
+            msi_version="${version%%-*}"
+            linux_version="${version/-/\~}"
+            prerelease=true
+          else
+            msi_version="$version"
+            linux_version="$version"
+            prerelease=false
+          fi
+          {
+            echo "version=$version"
+            echo "msi_version=$msi_version"
+            echo "linux_version=$linux_version"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+
   desktop:
     name: Desktop packages (${{ matrix.label }})
+    needs: prepare
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -54,6 +85,7 @@ jobs:
           $version = $env:GITHUB_REF_NAME -replace '^v', ''
           ./gradlew.bat :desktopApp:packageMsi `
             "-PappVersion=$version" `
+            "-PpackageVersion=${{ needs.prepare.outputs.msi_version }}" `
             "-PtmdbApiKey=$env:TMDB_API_KEY" `
             "-PcargoBin=$((Get-Command cargo).Source)"
       - name: Build desktop packages (Linux)
@@ -63,6 +95,7 @@ jobs:
         run: |
           bash ./gradlew ${{ matrix.tasks }} \
             -PappVersion="${GITHUB_REF_NAME#v}" \
+            -PpackageVersion="${{ needs.prepare.outputs.linux_version }}" \
             -PtmdbApiKey="$TMDB_API_KEY" \
             -PcargoBin="$(command -v cargo)"
       - name: Stage desktop assets
@@ -95,6 +128,7 @@ jobs:
 
   android:
     name: Signed Android APK
+    needs: prepare
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -127,9 +161,10 @@ jobs:
         run: |
           bash ./gradlew \
             assembleRelease \
-            -PappVersion="${GITHUB_REF_NAME#v}" \
-            -PappVersionName="${GITHUB_REF_NAME#v}" \
+            -PappVersion="${{ needs.prepare.outputs.version }}" \
+            -PappVersionName="${{ needs.prepare.outputs.version }}" \
             -PappVersionCode="${{ github.run_number }}" \
+            -PpackageVersion="${{ needs.prepare.outputs.msi_version }}" \
             -PtmdbApiKey="$TMDB_API_KEY" \
             -PcargoBin="$(command -v cargo)" \
             -PndkRoot="$ANDROID_NDK_LATEST_HOME"
@@ -151,7 +186,7 @@ jobs:
 
   release:
     name: Publish signed release
-    needs: [desktop, android]
+    needs: [prepare, desktop, android]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
@@ -202,4 +237,4 @@ jobs:
           files: dist/*
           generate_release_notes: true
           draft: false
-          prerelease: false
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}

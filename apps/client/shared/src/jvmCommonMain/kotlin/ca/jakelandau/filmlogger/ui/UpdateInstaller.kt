@@ -1,15 +1,16 @@
 package ca.jakelandau.filmlogger.ui
 
+import uniffi.filmlogger_rs_ffi.UpdateChannel
+
 /**
- * The host's update flow.
+ * The host's update flow for the selected release channel.
  *
- * Android keeps the existing GitHub release check and APK installer. Desktop
- * installers arrive in Phase 3; until then the desktop implementation reports
- * that updates are unavailable.
+ * Android installs the verified APK; desktop opens the verified MSI or
+ * DEB/RPM with the platform installer.
  */
 interface UpdateInstaller {
-    /** Check for a newer release and start installing it when found. */
-    suspend fun checkAndInstall(): String
+    /** Check [channel] for a newer release and start installing it when found. */
+    suspend fun checkAndInstall(channel: UpdateChannel): String
 }
 
 /** The update flow for this platform. */

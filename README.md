@@ -91,8 +91,10 @@ signing key stay unchanged.
 
 Releases publish a Windows MSI, Linux x64/ARM64 DEB and RPM, a signed Android
 APK, and an Ed25519-signed `SHA256SUMS` manifest. The client verifies the
-manifest and artifact before installing. See [`docs/RELEASING.md`](docs/RELEASING.md)
-and [`AGENTS.md`](AGENTS.md) for the full commands and invariants.
+manifest and artifact before installing. Settings > Updates offers a Default
+(or stable) channel and a Pre-release channel. See
+[`docs/RELEASING.md`](docs/RELEASING.md) and [`AGENTS.md`](AGENTS.md) for the
+full commands and invariants.
 
 ## License
 

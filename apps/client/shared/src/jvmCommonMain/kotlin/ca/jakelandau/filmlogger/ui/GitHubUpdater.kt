@@ -2,6 +2,7 @@ package ca.jakelandau.filmlogger.ui
 
 import ca.jakelandau.filmlogger.APP_VERSION
 import ca.jakelandau.filmlogger.platform
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
 import java.net.HttpURLConnection
@@ -9,6 +10,7 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.Base64
 import org.bouncycastle.math.ec.rfc8032.Ed25519
+import uniffi.filmlogger_rs_ffi.UpdateChannel
 
 /** The release artifact this host can install. */
 enum class UpdateArtifactKind(
@@ -38,6 +40,7 @@ data class UpdateCheck(
 object GitHubUpdater {
     private const val REPO = "jakelandau/filmlogger-rs"
     private const val LATEST_URL = "https://api.github.com/repos/$REPO/releases/latest"
+    private const val RELEASES_URL = "https://api.github.com/repos/$REPO/releases?per_page=100"
     private const val SUMS = "SHA256SUMS"
     private const val SUMS_SIG = "SHA256SUMS.sig"
 
@@ -46,19 +49,25 @@ object GitHubUpdater {
     // Actions secret; only this public half is embedded.
     private const val PUBLIC_KEY_BASE64 = "QU+bAxCC36qyDVgpSle9JNwBzdKW/xWqv1UjGR76yOk="
 
-    private data class Release(val tag: String, val assets: Map<String, String>)
+    private data class Release(
+        val tag: String,
+        val assets: Map<String, String>,
+        val draft: Boolean = false,
+    )
 
     /**
-     * Check the latest release and return a verified artifact when it is newer.
+     * Check the latest release for [channel] and return a verified artifact
+     * when it is newer.
      *
      * Blocking network I/O: call from `Dispatchers.IO`.
      */
     fun check(
         currentVersion: String = APP_VERSION,
+        channel: UpdateChannel,
         kind: UpdateArtifactKind,
         archToken: String,
     ): UpdateCheck {
-        val release = fetchLatestRelease()
+        val release = fetchRelease(channel)
         val version = release.tag.removePrefix("v")
         if (!UpdateLogic.isNewer(version, currentVersion)) {
             return UpdateCheck(
@@ -101,17 +110,33 @@ object GitHubUpdater {
         )
     }
 
-    private fun fetchLatestRelease(): Release {
-        val body = fetchBytes(LATEST_URL, acceptJson = true).toString(Charsets.UTF_8)
-        val root = JsonParser.parseString(body).asJsonObject
-        val tag = root.get("tag_name")?.asString ?: error("release has no tag_name")
+    private fun fetchRelease(channel: UpdateChannel): Release = when (channel) {
+        UpdateChannel.STABLE -> parseRelease(
+            JsonParser.parseString(
+                fetchBytes(LATEST_URL, acceptJson = true).toString(Charsets.UTF_8),
+            ).asJsonObject,
+        ) ?: error("release has no tag_name")
+
+        UpdateChannel.PRERELEASE -> {
+            val body = fetchBytes(RELEASES_URL, acceptJson = true).toString(Charsets.UTF_8)
+            JsonParser.parseString(body).asJsonArray
+                .mapNotNull { element -> parseRelease(element.asJsonObject) }
+                .filterNot { release -> release.draft }
+                .maxWithOrNull(Comparator { a, b -> UpdateLogic.compare(a.tag, b.tag) })
+                ?: error("no releases found")
+        }
+    }
+
+    private fun parseRelease(root: JsonObject): Release? {
+        val tag = root.get("tag_name")?.asString ?: return null
         val assets = root.getAsJsonArray("assets")?.mapNotNull { element ->
             val asset = element.asJsonObject
             val name = asset.get("name")?.asString ?: return@mapNotNull null
             val url = asset.get("browser_download_url")?.asString ?: return@mapNotNull null
             name to url
         }?.toMap().orEmpty()
-        return Release(tag, assets)
+        val draft = root.get("draft")?.asBoolean ?: false
+        return Release(tag, assets, draft)
     }
 
     /** Pick the artifact whose name carries the requested suffix and arch. */

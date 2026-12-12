@@ -3,7 +3,8 @@
 
 use filmlogger_rs::domain::{Dci, FilmId, Format, HomeMedium, Projection, ScreenClass};
 use filmlogger_rs::{
-    CastMember, Certifications, CollectionRef, Error, FilmMetadata, Genre, Store, Venue, WatchLog,
+    CastMember, Certifications, CollectionRef, Error, FilmMetadata, Genre, Store, UpdateChannel,
+    Venue, WatchLog,
 };
 use rusqlite::Connection;
 
@@ -117,15 +118,28 @@ fn settings_default_and_selected_board_persists() {
     let path = dir.path().join("watch_log.db");
     let store = Store::open(&path).unwrap();
 
-    // Nothing stored yet: the default board.
+    // Nothing stored yet: the default board and stable channel.
     assert_eq!(store.settings().unwrap().selected_board, "US");
+    assert_eq!(
+        store.settings().unwrap().update_channel,
+        UpdateChannel::Stable
+    );
 
     store.set_selected_board("DE").unwrap();
+    store.set_update_channel(UpdateChannel::Prerelease).unwrap();
     assert_eq!(store.settings().unwrap().selected_board, "DE");
+    assert_eq!(
+        store.settings().unwrap().update_channel,
+        UpdateChannel::Prerelease
+    );
 
-    // Reopen: the selection persists.
+    // Reopen: both selections persist.
     let store = Store::open(&path).unwrap();
     assert_eq!(store.settings().unwrap().selected_board, "DE");
+    assert_eq!(
+        store.settings().unwrap().update_channel,
+        UpdateChannel::Prerelease
+    );
 }
 
 #[test]

@@ -109,7 +109,8 @@ jobs:
                 "dist/filmlogger-${GITHUB_REF_NAME}-windows-x64.msi" \;
               ;;
             linux-x64|linux-arm64)
-              arch="${matrix.label#linux-}"
+              label="${{ matrix.label }}"
+              arch="${label#linux-}"
               find apps/client/desktopApp/build/compose/binaries/main/deb \
                 -name '*.deb' -exec cp {} \
                 "dist/filmlogger-${GITHUB_REF_NAME}-linux-${arch}.deb" \;

@@ -7,10 +7,6 @@
 *.db-wal
 *.db-shm
 
-# Node
-node_modules/
-**/ui/dist/
-
 # Android / Gradle
 .gradle/
 **/build/

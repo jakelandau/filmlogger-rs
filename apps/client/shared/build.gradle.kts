@@ -1,5 +1,6 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+import java.io.File
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -9,7 +10,7 @@ plugins {
 }
 
 val repoRoot = rootProject.projectDir.parentFile.parentFile
-val ffiCrateDir = repoRoot.resolve("apps/android/rust")
+val ffiCrateDir = repoRoot.resolve("crates/filmlogger-ffi")
 val workspaceTargetDir = repoRoot.resolve("target")
 val isWindows = System.getProperty("os.name").startsWith("Windows")
 val hostCdylib = workspaceTargetDir.resolve(
@@ -18,6 +19,30 @@ val hostCdylib = workspaceTargetDir.resolve(
 val cargoBin = providers.gradleProperty("cargoBin").orElse("cargo").get()
 val tmdbApiKey = providers.gradleProperty("tmdbApiKey").orElse("").get()
 val generatedUniffiDir = layout.buildDirectory.dir("generated/uniffi")
+val appVersion = providers.gradleProperty("appVersion")
+    .orElse(providers.gradleProperty("appVersionName"))
+    .orElse("0.1.0")
+    .get()
+val generatedBuildInfoDir = layout.buildDirectory.dir("generated/buildinfo")
+
+val generateBuildInfo = tasks.register("generateBuildInfo") {
+    val version = appVersion
+    val outputDir = generatedBuildInfoDir.get().asFile
+    inputs.property("version", version)
+    outputs.dir(outputDir)
+    doLast {
+        val file = File(outputDir, "ca/jakelandau/filmlogger/BuildInfo.kt")
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            package ca.jakelandau.filmlogger
+
+            /** The client version, set from the release tag by Gradle. */
+            const val APP_VERSION: String = "$version"
+            """.trimIndent() + "\n",
+        )
+    }
+}
 
 val buildHostCdylib = tasks.register<Exec>("buildHostCdylib") {
     workingDir = ffiCrateDir
@@ -25,6 +50,15 @@ val buildHostCdylib = tasks.register<Exec>("buildHostCdylib") {
         environment("TMDB_API_KEY", tmdbApiKey)
     }
     commandLine(cargoBin, "build")
+}
+
+// The packaged desktop app ships the release cdylib; dev runs use the debug one.
+val buildReleaseHostCdylib = tasks.register<Exec>("buildReleaseHostCdylib") {
+    workingDir = ffiCrateDir
+    if (tmdbApiKey.isNotEmpty()) {
+        environment("TMDB_API_KEY", tmdbApiKey)
+    }
+    commandLine(cargoBin, "build", "--release")
 }
 
 val generateUniffiBindings = tasks.register<Exec>("generateUniffiBindings") {
@@ -49,7 +83,9 @@ kotlin {
             jvmTarget.set(JvmTarget.JVM_17)
         }
 
-        // Shared Compose resources (cert icons, flags) come from this module.
+        // Keeps Android resource processing on for this library. Bundled SVG
+        // art lives in jvmCommonMain/resources (packaged as APK assets); future
+        // Compose resources land here too.
         androidResources {
             enable = true
         }
@@ -67,6 +103,7 @@ kotlin {
         val jvmCommonMain = create("jvmCommonMain") {
             dependsOn(commonMain)
             kotlin.srcDir(generatedUniffiDir)
+            kotlin.srcDir(generatedBuildInfoDir)
         }
         val jvmCommonTest = create("jvmCommonTest") {
             dependsOn(commonTest)
@@ -79,6 +116,7 @@ kotlin {
             implementation(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.material3)
+            implementation(compose.materialIconsExtended)
             implementation(compose.ui)
             implementation(libs.kotlinx.coroutines.core)
         }
@@ -86,6 +124,11 @@ kotlin {
         jvmCommonMain.dependencies {
             // Compile against JNA; each platform supplies its runtime artifact.
             compileOnly(libs.jna)
+            implementation(libs.coil.compose)
+            implementation(libs.coil.network.okhttp)
+            implementation(libs.coil.svg)
+            implementation(libs.bouncycastle)
+            implementation(libs.gson)
         }
 
         getByName("desktopMain").dependencies {
@@ -94,6 +137,8 @@ kotlin {
 
         getByName("androidMain").dependencies {
             implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
+            implementation(libs.androidx.activity.compose)
+            implementation(libs.androidx.core.ktx)
         }
 
         commonTest.dependencies {
@@ -103,5 +148,5 @@ kotlin {
 }
 
 tasks.withType<KotlinCompile>().configureEach {
-    dependsOn(generateUniffiBindings)
+    dependsOn(generateUniffiBindings, generateBuildInfo)
 }

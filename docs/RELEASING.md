@@ -3,27 +3,28 @@
 Releases are cut from semantic-version tags (`v0.1.0`, `v0.2.0`, …).
 Pushing the tag runs `.github/workflows/release.yml`, which builds and attaches:
 
-- Windows NSIS installer for x86_64 and for ARM64 (`aarch64`)
-- Linux AppImage for x86_64 and for ARM64 (`aarch64`)
-- Signed Android release APK
-- Tauri updater metadata (`latest.json`) and signatures, including
-  `windows-x86_64`, `windows-aarch64`, `linux-x86_64`, and `linux-aarch64`
+- Windows x64 MSI (`filmlogger-<tag>-windows-x64.msi`)
+- Linux x64 and ARM64 DEB and RPM
+  (`filmlogger-<tag>-linux-{x64,arm64}.{deb,rpm}`)
+- Signed Android APK (`filmlogger-<tag>-android.apk`)
+- `SHA256SUMS` (SHA-256 of every published artifact)
+- `SHA256SUMS.sig` (Ed25519 signature over the checksum file)
 
-The jobs build natively on `windows-latest` (x64), `windows-11-arm` (ARM64),
-`ubuntu-22.04` (x64), and `ubuntu-22.04-arm` (ARM64); the matrix is sequential
-so tauri-action merges each job's updater entry into the release's existing
-`latest.json`.
+The desktop matrix builds natively on `windows-latest`, `ubuntu-22.04` (x64),
+and `ubuntu-22.04-arm` (ARM64). The release job downloads every artifact,
+computes the checksums, signs them, and publishes the release last. The client
+never installs an artifact whose signature or hash check fails.
 
 ## Linux compatibility
 
-The AppImage is built on Ubuntu 22.04 and does not bundle glibc, so it requires
-glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+) and a WebKitGTK
-4.1 runtime on the host. Keep the Linux release rows on the oldest supported
-LTS; moving them to a newer image raises the glibc floor and breaks older
-distributions. `ci.yml` builds the release-mode shell on the same image so a
-newer-glibc-only dependency fails before a tag is cut.
+Desktop packages are built on Ubuntu 22.04 and do not bundle glibc, so they
+require glibc 2.35 or newer. Supported distributions are Ubuntu 22.04+, Debian
+12+, and Fedora 40+ (RPM). Keep the Linux release rows on the oldest supported
+LTS; moving them to a newer image raises the glibc floor. `ci.yml` builds and
+packages the client on the same images so a newer-glibc-only dependency fails
+before a tag is cut.
 
-No tag or release is pushed by the agent.
+No tag or release is pushed by an agent.
 
 ## GitHub Actions secrets
 
@@ -36,8 +37,7 @@ Add these repository secrets before pushing the first tag:
 | `ANDROID_KEYSTORE_PASSWORD` | Android keystore password |
 | `ANDROID_KEY_ALIAS` | Android key alias (`filmlogger`) |
 | `ANDROID_KEY_PASSWORD` | Android key password |
-| `TAURI_SIGNING_PRIVATE_KEY` | Contents of `tauri-updater.key` |
-| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Password for the Tauri updater key |
+| `UPDATE_SIGNING_KEY` | Contents of `~/.filmlogger/update-signing-key.pem` |
 
 `GITHUB_TOKEN` is provided by Actions and is used to create/update the release.
 
@@ -45,36 +45,77 @@ Add these repository secrets before pushing the first tag:
 
 The generated material is intentionally outside the repository:
 
-- `C:\Users\jakel\.filmlogger\filmlogger-release.keystore`
-- `C:\Users\jakel\.filmlogger\release-signing.properties`
-- `C:\Users\jakel\.filmlogger\filmlogger-release.keystore.b64`
-- `C:\Users\jakel\.filmlogger\tauri-updater.key`
-- `C:\Users\jakel\.filmlogger\tauri-updater.key.pub`
-- `C:\Users\jakel\.filmlogger\tauri-updater-password.txt`
+- `~/.filmlogger/filmlogger-release.keystore`
+- `~/.filmlogger/release-signing.properties`
+- `~/.filmlogger/filmlogger-release.keystore.b64`
+- `~/.filmlogger/update-signing-key.pem`
+- `~/.filmlogger/update-public-key.der`
+- `~/.filmlogger/update-public-key.b64`
 
 None of these are committed. Local release builds read
-`release-signing.properties` automatically from `~/.filmlogger/`.
+`release-signing.properties` automatically.
 
-To set the base64 secret:
+To set the Android keystore secret:
 
 ```sh
 cat ~/.filmlogger/filmlogger-release.keystore.b64
 ```
 
-## Release updater endpoint
+To set the update-signing secret:
 
-The desktop updater reads:
-
-```text
-https://github.com/jakelandau/filmlogger-rs/releases/latest/download/latest.json
+```sh
+cat ~/.filmlogger/update-signing-key.pem
 ```
 
-The Android app reads the GitHub latest-release API and downloads the APK
-asset, then opens the system APK installer.
+## Update signing key
+
+The updater verifies an Ed25519 signature over `SHA256SUMS`. The public key is
+embedded in `GitHubUpdater.kt` as raw 32-byte base64; the private key exists only
+in `~/.filmlogger/update-signing-key.pem` and the `UPDATE_SIGNING_KEY` secret.
+
+Generate a new key pair with OpenSSL 3+:
+
+```sh
+openssl genpkey -algorithm ED25519 -out ~/.filmlogger/update-signing-key.pem
+openssl pkey -in ~/.filmlogger/update-signing-key.pem -pubout -outform DER \
+  -out ~/.filmlogger/update-public-key.der
+# The last 32 bytes are the raw public key; base64-encode them and replace
+# PUBLIC_KEY_BASE64 in GitHubUpdater.kt.
+```
+
+Sign a manifest manually to test interop:
+
+```sh
+printf 'abc123  film.apk\n' > /tmp/SHA256SUMS
+openssl pkeyutl -sign -rawin \
+  -inkey ~/.filmlogger/update-signing-key.pem \
+  -in /tmp/SHA256SUMS -out /tmp/SHA256SUMS.sig
+```
+
+## Update flow
+
+1. `GET https://api.github.com/repos/jakelandau/filmlogger-rs/releases/latest`
+   with a `FilmLogger-<version>` User-Agent.
+2. Compare the release tag with the compiled `APP_VERSION`; ignore older or
+   equal versions.
+3. Download `SHA256SUMS` and `SHA256SUMS.sig`; verify the Ed25519 signature with
+   the embedded public key.
+4. Select the artifact for the host (Windows x64 MSI, Linux DEB/RPM for the
+   running distro family, or Android APK), download it, and verify its SHA-256.
+5. Install:
+   - Windows: run the MSI with `msiexec /i <file> /passive /norestart`, then
+     exit the app so the installer can replace it.
+   - Linux: hand the verified package to `xdg-open`; the app never invokes
+     `sudo`/`pkexec`.
+   - Android: open the system APK installer; Android verifies the APK
+     signature.
+
+The Settings > Updates button reports progress/status. The startup check is
+silent.
 
 ## Cutting a release
 
-1. Update the project version if needed.
+1. Update the project version if needed (the workflow sets it from the tag).
 2. Commit the version changes.
 3. Tag and push:
 
@@ -83,25 +124,19 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-The workflow sets the desktop and Android versions from the tag; Android
-also uses the Actions run number as `versionCode`.
+The workflow sets `APP_VERSION`, the desktop `packageVersion`, and the Android
+`versionName` from the tag; Android also uses the Actions run number as
+`versionCode`.
 
-## GitHub repository rename
+## Windows MSI
 
-The repository and local folder are intended to be named `filmlogger-rs`.
-The GitHub repository should be renamed to `jakelandau/filmlogger-rs` and the
-remote updated accordingly before relying on the updater URLs.
+The Compose Desktop plugin uses jpackage and downloads WiX 3.11 automatically.
+The MSI is unsigned (no Authenticode certificate yet), but the update manifest
+is signed and verified. The `upgradeUuid` in
+`apps/client/desktopApp/build.gradle.kts` keeps upgrades in place; do not change
+it without testing an upgrade over an installed copy.
 
 ## macOS
 
-CI builds the desktop shell in release mode on `macos-latest` (UI bundle plus
-`cargo build --release -p filmlogger-rs-desktop`), so an Apple-only regression
-fails the build instead of surfacing at the first macOS release.
-
-No macOS artifact is published: Gatekeeper blocks an unsigned or un-notarized
-`.dmg` for anyone who downloads it, so a macOS release waits for an Apple
-Developer ID. When that exists, add `macos-latest` with `bundles: dmg` to the
-`release.yml` desktop matrix and set `APPLE_CERTIFICATE`,
-`APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`,
-`APPLE_PASSWORD`, and `APPLE_TEAM_ID`; tauri-action then codesigns, notarizes,
-and staples the bundle.
+macOS is out of scope for the Compose client. There is no macOS artifact; add a
+notarized jpackage `.dmg` only when an Apple Developer ID is available.

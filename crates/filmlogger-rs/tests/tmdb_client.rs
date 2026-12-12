@@ -31,7 +31,7 @@ const MOVIE_JSON: &str = r#"{
     "adult": false,
     "credits": {
         "cast": [
-            { "id": 287, "name": "Brad Pitt", "character": "Tyler Durden", "order": 0 }
+            { "id": 287, "name": "Brad Pitt", "character": "Tyler Durden", "profile_path": "/brad.jpg", "order": 0 }
         ]
     },
     "release_dates": {
@@ -143,6 +143,7 @@ fn movie_by_id() {
     // The appended credits, release dates, and collection are parsed.
     assert_eq!(movie.cast.len(), 1);
     assert_eq!(movie.cast[0].name, "Brad Pitt");
+    assert_eq!(movie.cast[0].profile_path.as_deref(), Some("/brad.jpg"));
     let certifications = movie.certifications.as_ref().unwrap();
     assert_eq!(certifications.get("US"), Some("R"));
     assert_eq!(certifications.get("GB"), Some("15"));

@@ -1,63 +1,64 @@
 package ca.jakelandau.filmlogger
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import uniffi.filmlogger_rs_ffi.Logger
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import ca.jakelandau.filmlogger.ui.MainScreen
+import coil3.ImageLoader
+import coil3.compose.setSingletonImageLoaderFactory
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
+import coil3.svg.SvgDecoder
 
-/** Phase 0 skeleton: the shared entry point both apps render. */
+/** Burgundy accent, lightened for legibility as text on the dark theme. */
+private val Burgundy = Color(0xFFBF6B7D)
+
+/** Deep burgundy, for container fills paired with light content. */
+private val BurgundyDeep = Color(0xFF800020)
+
+private val AppTypography = Typography(
+    bodySmall = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+    bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp),
+    labelMedium = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
+    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+    titleSmall = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = TextStyle(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
+    titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
+    headlineSmall = TextStyle(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
+)
+
+/** The shared entry point both apps render. */
 @Composable
 fun App() {
-    MaterialTheme(colorScheme = darkColorScheme()) {
-        Surface(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text("FilmLogger", style = MaterialTheme.typography.headlineMedium)
-                Text("Compose Multiplatform spike on ${platformName()}")
-                DatabaseStatus()
-                var clicks by remember { mutableIntStateOf(0) }
-                Button(onClick = { clicks += 1 }) {
-                    Text("Clicked $clicks")
-                }
+    // SVG board symbols, flags, and the TMDB logo are bundled assets; network
+    // posters come from TMDB. Coil 3 serves both platforms.
+    setSingletonImageLoaderFactory { context ->
+        ImageLoader.Builder(context)
+            .components {
+                add(SvgDecoder.Factory())
+                add(OkHttpNetworkFetcherFactory())
             }
-        }
+            .crossfade(true)
+            .build()
+    }
+
+    // Always dark, regardless of the device's system setting, with a burgundy
+    // accent in place of the default purple.
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Burgundy,
+            onPrimary = Color.White,
+            primaryContainer = BurgundyDeep,
+            onPrimaryContainer = Color.White,
+        ),
+        typography = AppTypography,
+    ) {
+        MainScreen()
     }
 }
-
-@Composable
-private fun DatabaseStatus() {
-    val status by produceState(initialValue = "Opening database…") {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val logger = Logger.open(databasePath())
-                val logs = logger.list()
-                "Database OK: ${logs.size} log(s)"
-            }.getOrElse { error ->
-                "Database failed: ${error.message ?: error::class.simpleName}"
-            }
-        }
-    }
-    Text(status, style = MaterialTheme.typography.bodyMedium)
-}
-
-expect fun platformName(): String
-
-expect fun databasePath(): String

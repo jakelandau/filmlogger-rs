@@ -36,16 +36,10 @@ jobs:
         with:
           components: clippy, rustfmt
       # The image is part of the key: compiled artifacts are not portable
-      # across distro versions (a 24.04 cache restored on 22.04 yielded
-      # "can't find crate for `tauri`" despite matching fingerprints).
+      # across distro versions.
       - uses: Swatinem/rust-cache@v2
         with:
           prefix-key: v1-rust-${{ matrix.os }}
-      - name: Install Tauri system libraries
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       - name: Test
         run: cargo test --workspace
       # `env` is not a valid context in a job-level `if`, so the secret gate
@@ -61,86 +55,55 @@ jobs:
         if: matrix.label == 'linux-x64'
         run: cargo fmt --all -- --check
 
-  ui:
-    name: Desktop UI
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: apps/desktop/ui
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: apps/desktop/ui/package-lock.json
-      - name: Install
-        run: npm ci
-      - name: Type-check
-        run: npm run check
-      - name: Unit tests
-        run: npm test
-      - name: Build
-        run: npm run build
-      # The desktop rows only need the built bundle; building it here once
-      # instead of per OS/arch avoids four redundant Vite builds.
-      - name: Share the UI bundle
-        uses: actions/upload-artifact@v7
-        with:
-          name: ui-dist
-          path: apps/desktop/ui/dist
-          if-no-files-found: error
-          retention-days: 1
-
-  desktop:
-    name: Desktop shell (${{ matrix.label }})
-    needs: ui
+  client:
+    name: Compose client (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        # Same release-mode build the release workflow bundles, without the
-        # installer/notarization step: proves the Tauri shell links on every
-        # platform and architecture we ship. Linux uses the release host
-        # (22.04, glibc 2.35) so the AppImage glibc floor is exercised here.
-        # The UI bundle comes from the `ui` job instead of being rebuilt here.
         include:
+          # Linux uses the release host (22.04, glibc 2.35) so the packaged
+          # runtime is exercised on the oldest supported glibc.
           - os: windows-latest
             label: windows-x64
-            buildArgs: --target x86_64-pc-windows-msvc
-          - os: windows-11-arm
-            label: windows-arm64
-            buildArgs: --target aarch64-pc-windows-msvc
           - os: ubuntu-22.04
             label: linux-x64
-            buildArgs: ""
           - os: ubuntu-22.04-arm
             label: linux-arm64
-            buildArgs: ""
-          - os: macos-latest
-            label: macos
-            buildArgs: ""
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v4
+      - name: Install Android platform for configuration
+        run: sdkmanager --install "platforms;android-37" "build-tools;37.0.0"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          prefix-key: v1-rust-${{ matrix.os }}
-      - name: Download the UI bundle
-        uses: actions/download-artifact@v8
-        with:
-          name: ui-dist
-          path: apps/desktop/ui/dist
-      - name: Install Tauri system libraries
+          prefix-key: v1-client-rust-${{ matrix.os }}
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Test and package desktop client (Linux)
         if: runner.os == 'Linux'
+        working-directory: apps/client
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-      - name: Build desktop shell (release, no bundle)
-        run: cargo build --release -p filmlogger-rs-desktop ${{ matrix.buildArgs }}
+          bash ./gradlew :shared:desktopTest :desktopApp:createDistributable \
+            -PappVersion=0.0.0 \
+            -PtmdbApiKey="$TMDB_API_KEY" \
+            -PcargoBin="$(command -v cargo)"
+      - name: Test and package desktop client (Windows)
+        if: runner.os == 'Windows'
+        working-directory: apps/client
+        shell: pwsh
+        run: |
+          ./gradlew.bat :shared:desktopTest :desktopApp:createDistributable `
+            "-PappVersion=0.0.0" `
+            "-PtmdbApiKey=$env:TMDB_API_KEY" `
+            "-PcargoBin=$((Get-Command cargo).Source)"
 
   android:
-    name: Android APK
+    name: Android debug APK
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -157,15 +120,12 @@ jobs:
           prefix-key: v1-rust-android
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
-      # Caches the Gradle distribution and resolved dependencies; without it
-      # every run re-downloads them (and one run already hit Maven's 429).
       - uses: gradle/actions/setup-gradle@v6
       - name: Assemble
-        working-directory: apps/android
+        working-directory: apps/client
         run: |
           # gradlew is committed without the exec bit (added from Windows), so call it via bash.
           bash ./gradlew \
-            -Dorg.gradle.java.home="$JAVA_HOME" \
             testDebugUnitTest \
             assembleDebug \
             -PtmdbApiKey="$TMDB_API_KEY" \

@@ -1,4 +1,5 @@
 import java.io.File
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.androidApplication)
@@ -6,7 +7,7 @@ plugins {
 }
 
 val repoRoot = rootProject.projectDir.parentFile.parentFile
-val ffiCrateDir = repoRoot.resolve("apps/android/rust")
+val ffiCrateDir = repoRoot.resolve("crates/filmlogger-ffi")
 val cargoBin = providers.gradleProperty("cargoBin")
     .orElse(providers.environmentVariable("CARGO"))
     .orElse("cargo")
@@ -17,6 +18,11 @@ val ndkRoot = providers.gradleProperty("ndkRoot")
     .orElse("C:/Users/jakel/AppData/Local/Android/Sdk/ndk/30.0.15729638")
     .get()
 val tmdbApiKey = providers.gradleProperty("tmdbApiKey").orElse("").get()
+val appVersionName = providers.gradleProperty("appVersionName")
+    .orElse(providers.gradleProperty("appVersion"))
+    .orElse("0.1.0")
+    .get()
+val appVersionCode = providers.gradleProperty("appVersionCode").orElse("1").get().toInt()
 val cargoBinDir: File? = File(cargoBin).parentFile
 val pathWithCargo: String = listOfNotNull(
     System.getenv("PATH"),
@@ -53,12 +59,59 @@ android {
         applicationId = "ca.jakelandau.filmlogger"
         minSdk = libs.versions.androidMinSdk.get().toInt()
         targetSdk = libs.versions.androidTargetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         ndk {
             // The Rust cdylib and JNA's jnidispatch are arm64 only for now.
             abiFilters += "arm64-v8a"
+        }
+    }
+
+    val signingProperties = Properties().apply {
+        val path = System.getenv("ANDROID_SIGNING_PROPERTIES")
+            ?: "${System.getProperty("user.home")}/.filmlogger/release-signing.properties"
+        val file = file(path)
+        if (file.exists()) {
+            file.inputStream().use { load(it) }
+        }
+    }
+    val releaseStoreFile = System.getenv("ANDROID_KEYSTORE_PATH")
+        ?: signingProperties.getProperty("storeFile")
+    val releaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+        ?: signingProperties.getProperty("storePassword")
+    val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+        ?: signingProperties.getProperty("keyAlias")
+    val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+        ?: signingProperties.getProperty("keyPassword")
+    val hasReleaseSigning = listOf(
+        releaseStoreFile,
+        releaseStorePassword,
+        releaseKeyAlias,
+        releaseKeyPassword,
+    ).all { !it.isNullOrBlank() }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+            isMinifyEnabled = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 
@@ -69,6 +122,10 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    lint {
+        lintConfig = file("lint.xml")
     }
 }
 

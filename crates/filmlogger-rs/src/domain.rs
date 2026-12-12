@@ -915,6 +915,17 @@ pub struct NewLogDetails {
     pub rating: Option<Rating>,
 }
 
+/// The release channel the built-in updater follows.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateChannel {
+    /// Stable releases only (the default).
+    #[default]
+    Stable,
+    /// Stable releases plus prereleases.
+    Prerelease,
+}
+
 /// User preferences, persisted with the log (in the same database).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -922,12 +933,15 @@ pub struct Settings {
     /// The region code of the board whose certification the list view shows.
     #[serde(deserialize_with = "deserialize_selected_board")]
     pub selected_board: String,
+    /// The update channel the built-in updater follows.
+    pub update_channel: UpdateChannel,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             selected_board: "US".to_owned(),
+            update_channel: UpdateChannel::Stable,
         }
     }
 }
@@ -1221,7 +1235,7 @@ fn check_format(venue: Venue, format: Format) -> Result<Format, Error> {
 mod tests {
     use super::{
         Certifications, Dci, Film, FilmId, Flag, Format, HomeMedium, Imax, Projection, Rating,
-        ScreenClass, Settings, Venue, WatchLog,
+        ScreenClass, Settings, UpdateChannel, Venue, WatchLog,
     };
     use crate::error::Error;
     use crate::tmdb::Movie;
@@ -1699,16 +1713,23 @@ mod tests {
     #[test]
     fn settings_default_and_serde_default() {
         assert_eq!(Settings::default().selected_board, "US");
+        assert_eq!(Settings::default().update_channel, UpdateChannel::Stable);
         // A document without the field (an older log) deserializes to the default.
         let parsed: Settings = serde_json::from_str("{}").unwrap();
         assert_eq!(parsed, Settings::default());
         // Legacy board names map to region codes.
         let legacy: Settings = serde_json::from_str(r#"{"selected_board":"fsk"}"#).unwrap();
         assert_eq!(legacy.selected_board, "DE");
+        assert_eq!(legacy.update_channel, UpdateChannel::Stable);
         let settings = Settings {
             selected_board: "GB".to_owned(),
+            update_channel: UpdateChannel::Prerelease,
         };
         let json = serde_json::to_string(&settings).unwrap();
+        assert_eq!(
+            json,
+            r#"{"selected_board":"GB","update_channel":"prerelease"}"#
+        );
         let parsed: Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed, settings);
     }

@@ -290,5 +290,9 @@ Updaters: the client reads the GitHub latest-release API from `GitHubUpdater.kt`
 (`REPO = "jakelandau/filmlogger-rs"`), verifies the Ed25519 signature over
 `SHA256SUMS`, verifies the artifact SHA-256, then installs: Windows runs the
 MSI and exits, Linux hands the DEB/RPM to `xdg-open`, and Android opens the
-system APK installer. A repository rename or asset rename requires updating the
-updater and the release workflow, plus the Android APK selection.
+system APK installer. `Settings.update_channel` selects `stable` (the default)
+or `prerelease`: stable uses `/releases/latest`, while prerelease reads the
+releases list and picks the highest semantic version. Publish prerelease tags
+with the GitHub prerelease flag so stable clients never see them. A repository
+rename or asset rename requires updating the updater and the release workflow,
+plus the Android APK selection.

@@ -16,7 +16,7 @@ use chrono::Local;
 use crate::catalog::{FormatCatalog, format_catalog};
 use crate::domain::{
     Collection, FilmId, FilmListEntry, FilmMetadata, FilmPage, FilmStats, Format, NewLogDetails,
-    RatingBoard, Settings, Venue, WatchLog,
+    RatingBoard, Settings, UpdateChannel, Venue, WatchLog,
 };
 use crate::error::Error;
 use crate::store::{Stats, Store};
@@ -312,6 +312,15 @@ impl FilmLogger {
     /// Returns store or serialization errors.
     pub fn set_selected_board(&self, board: &str) -> Result<(), Error> {
         self.store.set_selected_board(board)
+    }
+
+    /// Persist the built-in updater's release channel.
+    ///
+    /// # Errors
+    ///
+    /// Returns store or serialization errors.
+    pub fn set_update_channel(&self, channel: UpdateChannel) -> Result<(), Error> {
+        self.store.set_update_channel(channel)
     }
 
     /// Export the database to `dest` with SQLite's backup API.

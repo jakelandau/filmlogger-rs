@@ -21,7 +21,7 @@ use serde::Serialize;
 
 use crate::domain::{
     Certifications, FilmId, FilmListEntry, FilmMetadata, Format, Genre, LibraryFilm, Rating,
-    Settings, Venue, WatchLog,
+    Settings, UpdateChannel, Venue, WatchLog,
 };
 use crate::error::Error;
 
@@ -513,8 +513,24 @@ impl Store {
     /// Returns [`Error::Sqlite`] on a write failure, or [`Error::Serde`]
     /// if the settings cannot be serialized to JSON.
     pub fn set_selected_board(&self, board: &str) -> Result<(), Error> {
+        self.update_settings(|settings| board.clone_into(&mut settings.selected_board))
+    }
+
+    /// Persist the built-in updater's release channel (other settings keep
+    /// their stored values).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Sqlite`] on a write failure, or [`Error::Serde`]
+    /// if the settings cannot be serialized to JSON.
+    pub fn set_update_channel(&self, channel: UpdateChannel) -> Result<(), Error> {
+        self.update_settings(|settings| settings.update_channel = channel)
+    }
+
+    /// Apply one settings change and write the whole document back.
+    fn update_settings(&self, update: impl FnOnce(&mut Settings)) -> Result<(), Error> {
         let mut settings = self.settings()?;
-        board.clone_into(&mut settings.selected_board);
+        update(&mut settings);
         let value = serde_json::to_string(&settings)?;
         self.conn.execute(
             "INSERT INTO settings (key, value) VALUES (?1, ?2)

@@ -15,7 +15,8 @@ use std::sync::{Arc, Mutex};
 
 use crate::types::{
     Collection, FilmId, FilmListEntry, FilmMetadata, FilmPage, Format, FormatCatalog, FormatParts,
-    LoggerError, Movie, NewLogDetails, RatingBoard, SearchPage, Settings, Stats, Venue, WatchLog,
+    LoggerError, Movie, NewLogDetails, RatingBoard, SearchPage, Settings, Stats, UpdateChannel,
+    Venue, WatchLog,
 };
 use filmlogger_rs::FilmLogger;
 
@@ -234,6 +235,23 @@ impl Logger {
             .lock()
             .expect("logger poisoned")
             .set_selected_board(&board)
+            .map_err(LoggerError::from)
+    }
+
+    /// Persist the built-in updater's release channel.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the logger's internal mutex is poisoned.
+    ///
+    /// # Errors
+    ///
+    /// Returns a database error on a write failure.
+    pub fn set_update_channel(&self, channel: UpdateChannel) -> Result<(), LoggerError> {
+        self.inner
+            .lock()
+            .expect("logger poisoned")
+            .set_update_channel(channel.into())
             .map_err(LoggerError::from)
     }
 

@@ -33,6 +33,9 @@ val appVersion = providers.gradleProperty("appVersion")
     .orElse(providers.gradleProperty("appVersionName"))
     .orElse("0.1.0")
     .get()
+val distPackageVersion = providers.gradleProperty("packageVersion")
+    .orElse(appVersion.substringBefore('-').substringBefore('+'))
+    .get()
 
 // The packaged app ships the release cdylib in its resources directory. The
 // launcher exposes that directory through `compose.application.resources.dir`;
@@ -87,7 +90,7 @@ compose.desktop {
                 }.toTypedArray(),
             )
             packageName = "FilmLogger"
-            packageVersion = appVersion
+            packageVersion = distPackageVersion
             description = "FilmLogger desktop client"
             vendor = "Jakelandau"
             copyright = "AGPL-3.0-or-later"

@@ -215,11 +215,22 @@ pub struct Certifications {
     pub values: Vec<Certification>,
 }
 
+/// The release channel the built-in updater follows.
+#[derive(uniffi::Enum, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum UpdateChannel {
+    /// Stable releases only.
+    Stable,
+    /// Stable releases plus prereleases.
+    Prerelease,
+}
+
 /// User preferences, persisted with the log.
 #[derive(uniffi::Record, Clone, PartialEq, Eq, Debug)]
 pub struct Settings {
     /// The region code of the board the list view shows.
     pub selected_board: String,
+    /// The release channel the built-in updater follows.
+    pub update_channel: UpdateChannel,
 }
 
 /// A TMDB genre.

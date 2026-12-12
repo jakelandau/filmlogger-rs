@@ -45,6 +45,7 @@ import uniffi.filmlogger_rs_ffi.Logger
 import uniffi.filmlogger_rs_ffi.LoggerException
 import uniffi.filmlogger_rs_ffi.RatingBoard
 import uniffi.filmlogger_rs_ffi.Settings
+import uniffi.filmlogger_rs_ffi.UpdateChannel
 import java.io.File
 
 /**
@@ -65,6 +66,7 @@ fun SettingsView(
     var settings by remember { mutableStateOf<Settings?>(null) }
     var busy by remember { mutableStateOf(false) }
     var boardExpanded by remember { mutableStateOf(false) }
+    var channelExpanded by remember { mutableStateOf(false) }
     var showLicenses by remember { mutableStateOf(false) }
     var updateBusy by remember { mutableStateOf(false) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
@@ -259,13 +261,82 @@ fun SettingsView(
         Spacer(Modifier.height(24.dp))
 
         Text("Updates", modifier = Modifier.headingSemantics(), style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Choose which releases the built-in updater offers.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        val channel = settings?.updateChannel ?: UpdateChannel.STABLE
+        ExposedDropdownMenuBox(
+            expanded = channelExpanded,
+            onExpandedChange = {
+                if (!updateBusy && settings != null) channelExpanded = !channelExpanded
+            },
+        ) {
+            OutlinedTextField(
+                value = updateChannelLabel(channel),
+                onValueChange = {},
+                readOnly = true,
+                label = { Text("Update channel") },
+                trailingIcon = {
+                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = channelExpanded)
+                },
+                modifier = Modifier
+                    .menuAnchor(
+                        ExposedDropdownMenuAnchorType.PrimaryNotEditable,
+                        enabled = !updateBusy && settings != null,
+                    )
+                    .fillMaxWidth(),
+            )
+            ExposedDropdownMenu(
+                expanded = channelExpanded,
+                onDismissRequest = { channelExpanded = false },
+            ) {
+                for (option in listOf(UpdateChannel.STABLE, UpdateChannel.PRERELEASE)) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                updateChannelLabel(option),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        },
+                        onClick = {
+                            channelExpanded = false
+                            if (option != channel) {
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            logger.setUpdateChannel(option)
+                                        }
+                                        onSettingsChanged()
+                                        loadSettings()
+                                    } catch (e: LoggerException) {
+                                        onError(e.message ?: "update channel change failed")
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Default follows stable releases. Pre-release also includes beta and " +
+                "release-candidate builds.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Spacer(Modifier.height(8.dp))
         Button(
             onClick = {
                 updateBusy = true
+                val selectedChannel = settings?.updateChannel ?: UpdateChannel.STABLE
                 scope.launch {
                     val message = withContext(Dispatchers.IO) {
-                        runCatching { updateInstaller().checkAndInstall() }
+                        runCatching { updateInstaller().checkAndInstall(selectedChannel) }
                             .getOrElse { it.message ?: "Update check failed" }
                     }
                     updateStatus = message
@@ -357,6 +428,12 @@ fun SettingsView(
         }
         Spacer(Modifier.height(24.dp))
     }
+}
+
+/** The user-facing label for the updater's release channel. */
+private fun updateChannelLabel(channel: UpdateChannel): String = when (channel) {
+    UpdateChannel.PRERELEASE -> "Pre-release"
+    UpdateChannel.STABLE -> "Default"
 }
 
 @Composable

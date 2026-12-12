@@ -8,7 +8,7 @@ use crate::types::{
     FormatCatalog, FormatGroup, FormatLegality, FormatOption, FormatParts, Genre,
     HomeFormatLegality, HomeMedium, Imax, LibraryFilm, LoggerError, Movie, MovieSummary,
     NewLogDetails, Projection, Rating, RatingBoard, RatingCounts, ScreenClass, SearchPage,
-    Settings, Stats, Venue, VenueCounts, WatchLog, YearCount,
+    Settings, Stats, UpdateChannel, Venue, VenueCounts, WatchLog, YearCount,
 };
 use filmlogger_rs as core;
 
@@ -823,6 +823,25 @@ impl From<core::Settings> for Settings {
     fn from(s: core::Settings) -> Self {
         Self {
             selected_board: s.selected_board,
+            update_channel: s.update_channel.into(),
+        }
+    }
+}
+
+impl From<core::UpdateChannel> for UpdateChannel {
+    fn from(channel: core::UpdateChannel) -> Self {
+        match channel {
+            core::UpdateChannel::Stable => Self::Stable,
+            core::UpdateChannel::Prerelease => Self::Prerelease,
+        }
+    }
+}
+
+impl From<UpdateChannel> for core::UpdateChannel {
+    fn from(channel: UpdateChannel) -> Self {
+        match channel {
+            UpdateChannel::Stable => Self::Stable,
+            UpdateChannel::Prerelease => Self::Prerelease,
         }
     }
 }
@@ -1113,9 +1132,18 @@ impl From<core::Error> for LoggerError {
 mod tests {
     use super::{default_parts, film_id_from_key, film_key_of, format_from_parts, format_parts};
     use crate::types::{
-        Dci, Film, Format, FormatParts, HomeMedium, Imax, Projection, ScreenClass, Venue,
+        Dci, Film, Format, FormatParts, HomeMedium, Imax, Projection, ScreenClass, UpdateChannel,
+        Venue,
     };
     use filmlogger_rs as core;
+
+    #[test]
+    fn update_channel_roundtrip() {
+        for channel in [core::UpdateChannel::Stable, core::UpdateChannel::Prerelease] {
+            let ffi: UpdateChannel = channel.into();
+            assert_eq!(core::UpdateChannel::from(ffi), channel);
+        }
+    }
 
     #[test]
     fn format_parts_roundtrip() {

@@ -95,9 +95,13 @@ openssl pkeyutl -sign -rawin \
 ## Update flow
 
 1. `GET https://api.github.com/repos/jakelandau/filmlogger-rs/releases/latest`
-   with a `FilmLogger-<version>` User-Agent.
+   for the default channel, or
+   `GET https://api.github.com/repos/jakelandau/filmlogger-rs/releases?per_page=100`
+   when the user selects the Pre-release channel. The pre-release channel picks
+   the newest release by semantic version, including prereleases.
 2. Compare the release tag with the compiled `APP_VERSION`; ignore older or
-   equal versions.
+   equal versions. A stable release outranks its prereleases, so a
+   `v0.1.0-beta.1` install upgrades to `v0.1.0` when both exist.
 3. Download `SHA256SUMS` and `SHA256SUMS.sig`; verify the Ed25519 signature with
    the embedded public key.
 4. Select the artifact for the host (Windows x64 MSI, Linux DEB/RPM for the
@@ -110,8 +114,24 @@ openssl pkeyutl -sign -rawin \
    - Android: open the system APK installer; Android verifies the APK
      signature.
 
-The Settings > Updates button reports progress/status. The startup check is
-silent.
+The update channel is stored in Settings as `update_channel` (`stable` or
+`prerelease`). The startup check is silent. The Settings > Updates button
+reports progress/status.
+
+## Prereleases
+
+Tags with a semver prerelease suffix, such as `v0.1.0-beta.1`, build the same
+assets but publish a GitHub prerelease. Prereleases are excluded from
+`/releases/latest`, so default-channel clients do not see them.
+
+Desktop packaging has stricter version rules than the app version: the Windows
+MSI version is normalized to the numeric base (`0.1.0`) and Linux packages use
+a tilde prerelease (`0.1.0~beta.1`) so DEB and RPM accept it. The compiled
+`APP_VERSION` and Android `versionName` retain the full tag version.
+
+To test a prerelease, push a tag such as `v0.1.0-beta.1`, download the Android
+APK from the prerelease assets, and select Settings > Updates > Update channel >
+Pre-release to have the built-in updater follow later prereleases.
 
 ## Cutting a release
 
@@ -124,9 +144,10 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-The workflow sets `APP_VERSION`, the desktop `packageVersion`, and the Android
-`versionName` from the tag; Android also uses the Actions run number as
-`versionCode`.
+The workflow sets `APP_VERSION` and the Android `versionName` from the tag;
+Android also uses the Actions run number as `versionCode`. Desktop packages use
+the normalized numeric or tilde version described above. For a prerelease, use
+a tag such as `v0.1.0-beta.1`.
 
 ## Windows MSI
 

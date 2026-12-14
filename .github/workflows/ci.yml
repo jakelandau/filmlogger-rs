@@ -84,6 +84,14 @@ jobs:
         with:
           prefix-key: v1-client-rust-${{ matrix.os }}
       - uses: gradle/actions/setup-gradle@v6
+      - name: Install Linux desktop runtime libraries
+        if: runner.os == 'Linux'
+        run: |
+          # Skiko loads its native for SVG decoding (rating icons, TMDB logo)
+          # even in tests; the ARM runner image does not ship these by default.
+          sudo apt-get update
+          sudo apt-get install -y libgl1 libegl1 libfontconfig1 libfreetype6 \
+            libx11-6 libxext6 libxrender1 libxi6 libxtst6
       - name: Test and package desktop client (Linux)
         if: runner.os == 'Linux'
         working-directory: apps/client

@@ -178,9 +178,17 @@ it is not a second app-facing API.
     request URL and a v3 `api_key`). Clients render `Throwable.userMessage`, not
     raw exception details; the FFI also redacts any `api_key=` it sees.
 17. Desktop file pickers use Swing `JFileChooser`, never AWT `FileDialog`, which
-    has crashed the JVM inside Compose. Database import/export must not take the
-    process down.
-18. Desktop icons: Windows uses `desktopApp/icons/filmlogger.ico` unchanged;
+    has crashed the JVM inside Compose. Show the modal dialog off the Compose
+    dispatcher (`withContext(Dispatchers.IO)` plus `SwingUtilities.invokeLater`
+    and a latch); blocking a Compose coroutine's dispatcher with `invokeAndWait`
+    makes Compose throw its fatal-coroutine exception and closes the app.
+    Database import/export must not take the process down. Uncaught exceptions
+    are appended to `<cache>/desktop-crash.log`.
+18. Bundled Compose assets are served to Coil as `file:///…` URLs. Add
+    `"file://" + file.toURI().rawPath`, not `file.toURI().toString()`, which is
+    `file:/C:/…` and matches no Coil fetcher, so the image silently stays blank
+    (cert icons, flags, the TMDB logo). `AssetSvgTest` decodes the real assets.
+19. Desktop icons: Windows uses `desktopApp/icons/filmlogger.ico` unchanged;
     Linux uses the white-plated `src/main/resources/icons/filmlogger-linux.png`
     so the black reel stays visible on dark panels. Both are wired through
     `iconFile` and the runtime `Window(icon = …)`. Android keeps its adaptive

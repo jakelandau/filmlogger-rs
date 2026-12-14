@@ -172,6 +172,11 @@ example `## [0.1.0] - 2026-11-15`.
 - Exporting over the live database path is rejected instead of deleting it.
 - Deleting a viewing correctly recounts the remaining viewings as rewatches or
   first viewings.
+- Bundled SVG icons (rating symbols, flags, and the TMDB logo) render on the
+  desktop build; assets are handed to Coil as `file:///…` URLs, the only form
+  its file fetcher matches.
+- Opening the database import/export dialog no longer exits the app with a
+  fatal coroutine exception caused by blocking the Compose dispatcher.
 - Format summaries and legality checks no longer drift between desktop and
   Android because both consume the Rust catalog.
 - Legacy logs with custom formats and legacy metadata remain readable.

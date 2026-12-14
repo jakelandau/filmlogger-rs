@@ -111,6 +111,11 @@ kotlin {
         getByName("androidMain").dependsOn(jvmCommonMain)
         getByName("desktopMain").dependsOn(jvmCommonMain)
         getByName("desktopTest").dependsOn(jvmCommonTest)
+        getByName("desktopTest").dependencies {
+            // Supplies the Skiko native so SVG decoding (cert icons, TMDB
+            // logo) is exercised by the desktop tests, not just text layout.
+            implementation(compose.desktop.currentOs)
+        }
 
         commonMain.dependencies {
             implementation(compose.runtime)
@@ -149,4 +154,13 @@ kotlin {
 
 tasks.withType<KotlinCompile>().configureEach {
     dependsOn(generateUniffiBindings, generateBuildInfo)
+}
+
+// Print the failing assertion or exception message in CI, where the HTML test
+// report is not available.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }

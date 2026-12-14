@@ -232,12 +232,12 @@ impl TmdbClient {
             Auth::ApiKey(key) => request.query(&[("api_key", key.as_str())]),
             Auth::Bearer(token) => request.bearer_auth(token),
         };
-        let response = request.send().map_err(Error::Http)?;
+        let response = request.send().map_err(|error| Error::http(&error))?;
         let status = response.status();
         if status == reqwest::StatusCode::NOT_FOUND {
             return Err(Error::FilmNotFound);
         }
-        let bytes = response.bytes().map_err(Error::Http)?;
+        let bytes = response.bytes().map_err(|error| Error::http(&error))?;
         if !status.is_success() {
             let message = serde_json::from_slice::<ApiErrorBody>(&bytes)
                 .ok()
@@ -694,6 +694,28 @@ mod tests {
             super::image_url("/abc.jpg", "w342"),
             "https://image.tmdb.org/t/p/w342/abc.jpg"
         );
+    }
+
+    #[test]
+    fn transport_errors_never_expose_the_api_key() {
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a local port");
+        let port = listener
+            .local_addr()
+            .expect("read the local address")
+            .port();
+        drop(listener);
+
+        let client = super::TmdbClient::with_base_url(
+            "super-secret-api-key",
+            format!("http://127.0.0.1:{port}"),
+        );
+        let error = client.movie(1).expect_err("the connection must fail");
+        let text = error.to_string();
+        assert!(text.starts_with("network request failed"), "{text}");
+        assert!(!text.contains("super-secret-api-key"), "{text}");
+        assert!(!text.contains("api_key"), "{text}");
     }
 
     #[test]

@@ -96,7 +96,8 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: apps/client
         run: |
-          bash ./gradlew :shared:desktopTest :desktopApp:createDistributable \
+          bash ./gradlew :shared:desktopTest :desktopApp:test \
+            :desktopApp:createDistributable \
             -PappVersion=0.0.0 \
             -PtmdbApiKey="$TMDB_API_KEY" \
             -PcargoBin="$(command -v cargo)"
@@ -105,7 +106,8 @@ jobs:
         working-directory: apps/client
         shell: pwsh
         run: |
-          ./gradlew.bat :shared:desktopTest :desktopApp:createDistributable `
+          ./gradlew.bat :shared:desktopTest :desktopApp:test `
+            :desktopApp:createDistributable `
             "-PappVersion=0.0.0" `
             "-PtmdbApiKey=$env:TMDB_API_KEY" `
             "-PcargoBin=$((Get-Command cargo).Source)"

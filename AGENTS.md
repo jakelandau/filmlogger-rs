@@ -201,7 +201,7 @@ it is not a second app-facing API.
 | Rust tests | `cargo test --workspace` | repo root |
 | Rust lint | `cargo clippy --workspace --all-targets -- -D warnings` | repo root |
 | Rust format | `cargo fmt --all -- --check` | repo root |
-| Client shared tests | `bash ./gradlew :shared:desktopTest` | `apps/client` |
+| Client shared tests | `bash ./gradlew :shared:desktopTest :desktopApp:test` | `apps/client` |
 | Client desktop run | `bash ./gradlew :desktopApp:run` | `apps/client` |
 | Client Windows app-image | `bash ./gradlew :desktopApp:createDistributable -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"` | `apps/client` |
 | Client Windows MSI | `bash ./gradlew :desktopApp:packageMsi -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"` | `apps/client` |
@@ -267,7 +267,9 @@ Notes:
   `JAVA_HOME`. Each launch appends one rendering line to
   `<cache>/ca.jakelandau.filmlogger/desktop-diagnostics.log`; set
   `render-api.txt` there (or `FILMLOGGER_RENDER_API`) to `OPENGL`, `DIRECT3D`, or
-  `SOFTWARE` to test a Skiko renderer.
+  `SOFTWARE` to test a Skiko renderer. Windows with fractional display scaling
+  defaults to `OPENGL` because the Direct3D backend softens the client area at
+  those scales; integer scaling keeps Skiko's default.
 - CI (`.github/workflows/ci.yml`) runs Rust tests/clippy/fmt on Windows x64,
   Windows ARM64, Linux x64/ARM64, and macOS; the Compose client tests and
   app-image packaging on Windows x64, Linux x64, and Linux ARM64; and the

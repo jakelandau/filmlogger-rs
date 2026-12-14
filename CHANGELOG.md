@@ -154,6 +154,10 @@ example `## [0.1.0] - 2026-11-15`.
 - The Films tab puts its search field and Search TMDB button on one row at
   600 dp and wider, with Favorites below the section chips, and wide-screen
   navigation rail items are vertically centred.
+- Windows uses the OpenGL Skiko renderer by default when display scaling is
+  fractional (125% or 150%), where the Direct3D backend softened the whole
+  client area; `render-api.txt` or `FILMLOGGER_RENDER_API` can force
+  `DIRECT3D` or `SOFTWARE`.
 
 ### Removed
 

@@ -21,6 +21,7 @@ java {
 dependencies {
     implementation(project(":shared"))
     implementation(compose.desktop.currentOs)
+    testImplementation(kotlin("test"))
 }
 
 val repoRoot = rootProject.projectDir.parentFile.parentFile

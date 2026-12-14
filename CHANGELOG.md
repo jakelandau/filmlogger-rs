@@ -179,6 +179,10 @@ example `## [0.1.0] - 2026-11-15`.
 - Bundled SVG icons (rating symbols, flags, and the TMDB logo) render on the
   desktop build; assets are handed to Coil as `file:///…` URLs, the only form
   its file fetcher matches.
+- The TMDB logo keeps its colour gradient on desktop and CSS-styled rating
+  icons keep their fills: bundled SVGs now use presentation attributes because
+  Skia ignores `<style>` classes. Extracted assets are versioned by app version
+  so a refreshed icon is not shadowed by an older build's cache.
 - Opening the database import/export dialog no longer exits the app with a
   fatal coroutine exception caused by blocking the Compose dispatcher.
 - Format summaries and legality checks no longer drift between desktop and

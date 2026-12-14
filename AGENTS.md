@@ -187,7 +187,13 @@ it is not a second app-facing API.
 18. Bundled Compose assets are served to Coil as `file:///…` URLs. Add
     `"file://" + file.toURI().rawPath`, not `file.toURI().toString()`, which is
     `file:/C:/…` and matches no Coil fetcher, so the image silently stays blank
-    (cert icons, flags, the TMDB logo). `AssetSvgTest` decodes the real assets.
+    (cert icons, flags, the TMDB logo). Extraction is per `APP_VERSION` under
+    `<cache>/assets/<version>/` so a rebuilt asset replaces the copy an older
+    build extracted. Bundled SVGs must not style elements through CSS
+    `<style>` classes: Skia ignores class rules (desktop renders those paths
+    black); use presentation attributes such as `fill="#fff"`. `AssetSvgTest`
+    decodes the real assets and checks the TMDB gradient and class-coloured
+    icons.
 19. Desktop icons: Windows uses `desktopApp/icons/filmlogger.ico` unchanged;
     Linux uses the white-plated `src/main/resources/icons/filmlogger-linux.png`
     so the black reel stays visible on dark panels. Both are wired through

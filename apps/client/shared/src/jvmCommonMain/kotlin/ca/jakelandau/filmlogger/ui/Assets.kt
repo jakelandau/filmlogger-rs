@@ -27,6 +27,16 @@ private object AssetCache {
                 }
             }
         }
-        return target.toURI().toString()
+        return target.fileUrl()
     }
 }
+
+/**
+ * A `file:///…` URL for [this] file.
+ *
+ * Coil's file fetcher only matches the canonical three-slash form;
+ * `File.toURI().toString()` returns `file:/C:/…` (one slash), which leaves the
+ * image with no fetcher and renders nothing. `rawPath` keeps spaces and other
+ * special characters percent-encoded.
+ */
+private fun File.fileUrl(): String = "file://" + toURI().rawPath

@@ -51,6 +51,7 @@ fun FilmView(
     onLogAnother: (FilmMetadata) -> Unit,
     onChanged: () -> Unit,
     onError: (String) -> Unit,
+    onErrorCleared: () -> Unit,
 ) {
     if (page == null) {
         Text("Loading…", modifier = Modifier.padding(16.dp))
@@ -60,13 +61,14 @@ fun FilmView(
     val scope = rememberCoroutineScope()
 
     fun mutate(action: suspend () -> Unit) {
+        onErrorCleared()
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { action() }
                 onChanged()
                 onReload()
             } catch (e: LoggerException) {
-                onError(e.message ?: "action failed")
+                onError(e.userMessage("action failed"))
             }
         }
     }

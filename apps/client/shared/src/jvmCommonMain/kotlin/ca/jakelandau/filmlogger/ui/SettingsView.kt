@@ -60,6 +60,7 @@ fun SettingsView(
     onSettingsChanged: () -> Unit,
     onImported: () -> Unit,
     onError: (String) -> Unit,
+    onErrorCleared: () -> Unit,
 ) {
     val picker = rememberDatabaseFilePicker()
     val scope = rememberCoroutineScope()
@@ -77,7 +78,7 @@ fun SettingsView(
         settings = try {
             withContext(Dispatchers.IO) { logger.settings() }
         } catch (e: LoggerException) {
-            onError(e.message ?: "settings failed")
+            onError(e.userMessage("settings failed"))
             null
         }
     }
@@ -91,6 +92,7 @@ fun SettingsView(
     }
 
     fun exportDatabase() {
+        onErrorCleared()
         busy = true
         ioStatus = null
         scope.launch {
@@ -101,7 +103,7 @@ fun SettingsView(
                 destination.write(file)
                 ioStatus = "Exported database."
             } catch (e: Exception) {
-                onError(e.message ?: "export failed")
+                onError(e.userMessage("export failed"))
             } finally {
                 busy = false
             }
@@ -109,17 +111,19 @@ fun SettingsView(
     }
 
     fun chooseImport() {
+        onErrorCleared()
         ioStatus = null
         scope.launch {
             try {
                 pendingImport = picker.chooseImport()
             } catch (e: Exception) {
-                onError(e.message ?: "import failed")
+                onError(e.userMessage("import failed"))
             }
         }
     }
 
     fun importFrom(file: File) {
+        onErrorCleared()
         busy = true
         ioStatus = null
         scope.launch {
@@ -128,7 +132,7 @@ fun SettingsView(
                 ioStatus = "Imported database."
                 onImported()
             } catch (e: Exception) {
-                onError(e.message ?: "import failed")
+                onError(e.userMessage("import failed"))
             } finally {
                 busy = false
             }
@@ -208,6 +212,7 @@ fun SettingsView(
                         onClick = {
                             boardExpanded = false
                             if (option.region != board) {
+                                onErrorCleared()
                                 scope.launch {
                                     try {
                                         withContext(Dispatchers.IO) {
@@ -216,7 +221,7 @@ fun SettingsView(
                                         onSettingsChanged()
                                         loadSettings()
                                     } catch (e: LoggerException) {
-                                        onError(e.message ?: "board change failed")
+                                        onError(e.userMessage("board change failed"))
                                     }
                                 }
                             }
@@ -305,6 +310,7 @@ fun SettingsView(
                         onClick = {
                             channelExpanded = false
                             if (option != channel) {
+                                onErrorCleared()
                                 scope.launch {
                                     try {
                                         withContext(Dispatchers.IO) {
@@ -313,7 +319,7 @@ fun SettingsView(
                                         onSettingsChanged()
                                         loadSettings()
                                     } catch (e: LoggerException) {
-                                        onError(e.message ?: "update channel change failed")
+                                        onError(e.userMessage("update channel change failed"))
                                     }
                                 }
                             }
@@ -332,12 +338,13 @@ fun SettingsView(
         Spacer(Modifier.height(8.dp))
         Button(
             onClick = {
+                onErrorCleared()
                 updateBusy = true
                 val selectedChannel = settings?.updateChannel ?: UpdateChannel.STABLE
                 scope.launch {
                     val message = withContext(Dispatchers.IO) {
                         runCatching { updateInstaller().checkAndInstall(selectedChannel) }
-                            .getOrElse { it.message ?: "Update check failed" }
+                            .getOrElse { it.userMessage("Update check failed") }
                     }
                     updateStatus = message
                     updateBusy = false

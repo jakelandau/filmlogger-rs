@@ -98,6 +98,7 @@ fun AddView(
     preselected: FilmMetadata?,
     onSaved: () -> Unit,
     onError: (String) -> Unit,
+    onErrorCleared: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
@@ -123,22 +124,24 @@ fun AddView(
 
     LaunchedEffect(Unit) {
         if (preselected == null) {
+            onErrorCleared()
             try {
                 popular = withContext(Dispatchers.IO) { logger.popularMovies(1) }
             } catch (e: LoggerException) {
-                onError(e.message ?: "popular films failed")
+                onError(e.userMessage("popular films failed"))
             }
         }
     }
 
     fun doSearch() {
         if (query.isBlank()) return
+        onErrorCleared()
         busy = true
         scope.launch {
             try {
                 results = withContext(Dispatchers.IO) { logger.search(query.trim(), 1) }
             } catch (e: LoggerException) {
-                onError(e.message ?: "search failed")
+                onError(e.userMessage("search failed"))
             } finally {
                 busy = false
             }
@@ -148,6 +151,7 @@ fun AddView(
     fun loadMore() {
         val page = results ?: return
         if (page.page >= page.totalPages) return
+        onErrorCleared()
         busy = true
         scope.launch {
             try {
@@ -159,7 +163,7 @@ fun AddView(
                     next.totalResults,
                 )
             } catch (e: LoggerException) {
-                onError(e.message ?: "search failed")
+                onError(e.userMessage("search failed"))
             } finally {
                 busy = false
             }
@@ -169,6 +173,7 @@ fun AddView(
     fun loadMorePopular() {
         val page = popular ?: return
         if (page.page >= page.totalPages) return
+        onErrorCleared()
         busy = true
         scope.launch {
             try {
@@ -180,7 +185,7 @@ fun AddView(
                     next.totalResults,
                 )
             } catch (e: LoggerException) {
-                onError(e.message ?: "popular films failed")
+                onError(e.userMessage("popular films failed"))
             } finally {
                 busy = false
             }
@@ -189,6 +194,7 @@ fun AddView(
 
     fun doFind() {
         if (imdbQuery.isBlank()) return
+        onErrorCleared()
         busy = true
         scope.launch {
             try {
@@ -197,7 +203,7 @@ fun AddView(
                 }
                 stage = AddStage.CONFIRM
             } catch (e: LoggerException) {
-                onError(e.message ?: "film not found")
+                onError(e.userMessage("film not found"))
             } finally {
                 busy = false
             }
@@ -205,6 +211,7 @@ fun AddView(
     }
 
     fun doAdd() {
+        onErrorCleared()
         val s = selected ?: return
         val chosenRating = rating ?: run {
             onError("Choose a rating")
@@ -235,7 +242,7 @@ fun AddView(
                 }
                 onSaved()
             } catch (e: LoggerException) {
-                onError(e.message ?: "add failed")
+                onError(e.userMessage("add failed"))
             } finally {
                 busy = false
             }

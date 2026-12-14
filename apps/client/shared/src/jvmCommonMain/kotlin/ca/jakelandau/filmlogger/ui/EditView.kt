@@ -50,6 +50,7 @@ fun EditView(
     onDone: () -> Unit,
     onDeleted: () -> Unit,
     onError: (String) -> Unit,
+    onErrorCleared: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf(log.title) }
@@ -64,6 +65,7 @@ fun EditView(
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
     fun doSave() {
+        onErrorCleared()
         val chosenRating = rating ?: run {
             onError("Choose a rating")
             return
@@ -87,7 +89,7 @@ fun EditView(
                 }
                 onDone()
             } catch (e: LoggerException) {
-                onError(e.message ?: "save failed")
+                onError(e.userMessage("save failed"))
             } finally {
                 busy = false
             }
@@ -95,13 +97,14 @@ fun EditView(
     }
 
     fun doDelete() {
+        onErrorCleared()
         busy = true
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { logger.delete(log.id) }
                 onDeleted()
             } catch (e: LoggerException) {
-                onError(e.message ?: "delete failed")
+                onError(e.userMessage("delete failed"))
             } finally {
                 busy = false
             }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
@@ -71,6 +72,7 @@ fun FilmsView(
     onAdd: () -> Unit,
     onRefresh: () -> Unit,
     onError: (String) -> Unit,
+    onErrorCleared: () -> Unit,
 ) {
     var tab by remember { mutableStateOf(FilmTab.SEEN) }
     var favoritesOnly by remember { mutableStateOf(false) }
@@ -107,6 +109,7 @@ fun FilmsView(
     fun searchTmdb(page: Int = 1) {
         val query = search.trim()
         if (query.isEmpty()) return
+        onErrorCleared()
         searchBusy = true
         scope.launch {
             try {
@@ -123,7 +126,7 @@ fun FilmsView(
                 }
                 searchedQuery = query
             } catch (e: LoggerException) {
-                onError(e.message ?: "search failed")
+                onError(e.userMessage("search failed"))
             } finally {
                 searchBusy = false
             }
@@ -132,6 +135,7 @@ fun FilmsView(
 
     fun addToBucketList(tmdbId: Long, stored: FilmListEntry? = null) {
         if (addingTmdb != null || addingCollection != null) return
+        onErrorCleared()
         addingTmdb = tmdbId
         scope.launch {
             try {
@@ -144,7 +148,7 @@ fun FilmsView(
                 }
                 onRefresh()
             } catch (e: LoggerException) {
-                onError(e.message ?: "bucket list update failed")
+                onError(e.userMessage("bucket list update failed"))
             } finally {
                 addingTmdb = null
             }
@@ -155,6 +159,7 @@ fun FilmsView(
     // do not abort the run and are reported once at the end.
     fun addMissingToBucketList(collection: Collection) {
         if (addingTmdb != null || addingCollection != null) return
+        onErrorCleared()
         addingCollection = collection.id
         val missing = missingCollectionParts(collection, libraryByTmdb)
         scope.launch {
@@ -176,7 +181,7 @@ fun FilmsView(
                     failed
                 }
             } catch (e: LoggerException) {
-                onError(e.message ?: "bucket list update failed")
+                onError(e.userMessage("bucket list update failed"))
                 -1
             } finally {
                 addingCollection = null
@@ -192,53 +197,83 @@ fun FilmsView(
     val visible = visibleLibraryFilms(films, tab, favoritesOnly, search)
 
     Column(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
-        ) {
-            OutlinedTextField(
-                value = search,
-                onValueChange = {
-                    search = it
-                    if (it.trim() != searchedQuery) tmdbResults = null
-                },
-                modifier = Modifier.fillMaxWidth(),
-                label = {
-                    Text(if (tab == FilmTab.COLLECTIONS) "Search collections" else "Search films")
-                },
-                singleLine = true,
-            )
-            Spacer(Modifier.height(10.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val wide = maxWidth >= CompactWidth
+            val searchLabel =
+                if (tab == FilmTab.COLLECTIONS) "Search collections" else "Search films"
+            val showTmdbSearch = tab != FilmTab.COLLECTIONS
+            Column(
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
             ) {
-                for ((value, label) in filmTabs) {
-                    FilterChip(
-                        selected = tab == value,
-                        onClick = { tab = value },
-                        label = { Text(label) },
+                if (wide && showTmdbSearch) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = search,
+                            onValueChange = {
+                                search = it
+                                if (it.trim() != searchedQuery) tmdbResults = null
+                            },
+                            modifier = Modifier.weight(1f),
+                            label = { Text(searchLabel) },
+                            singleLine = true,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        TmdbSearchButton(
+                            busy = searchBusy,
+                            enabled = search.isNotBlank() && !searchBusy,
+                            onClick = { searchTmdb(1) },
+                        )
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = {
+                            search = it
+                            if (it.trim() != searchedQuery) tmdbResults = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(searchLabel) },
+                        singleLine = true,
                     )
                 }
-                if (tab == FilmTab.SEEN) {
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for ((value, label) in filmTabs) {
+                        FilterChip(
+                            selected = tab == value,
+                            onClick = { tab = value },
+                            label = { Text(label) },
+                        )
+                    }
+                    if (!wide && tab == FilmTab.SEEN) {
+                        FilterChip(
+                            selected = favoritesOnly,
+                            onClick = { favoritesOnly = !favoritesOnly },
+                            label = { Text("Favorites") },
+                        )
+                    }
+                }
+                if (wide && tab == FilmTab.SEEN) {
+                    Spacer(Modifier.height(8.dp))
                     FilterChip(
                         selected = favoritesOnly,
                         onClick = { favoritesOnly = !favoritesOnly },
                         label = { Text("Favorites") },
                     )
                 }
-            }
-            if (tab != FilmTab.COLLECTIONS) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    Button(
-                        onClick = { searchTmdb(1) },
-                        enabled = search.isNotBlank() && !searchBusy,
+                if (!wide && showTmdbSearch) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
                     ) {
-                        Icon(Icons.Filled.Search, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (searchBusy) "Searching…" else "Search TMDB")
+                        TmdbSearchButton(
+                            busy = searchBusy,
+                            enabled = search.isNotBlank() && !searchBusy,
+                            onClick = { searchTmdb(1) },
+                        )
                     }
                 }
             }
@@ -772,5 +807,14 @@ private fun FilmRow(entry: FilmListEntry, onClick: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TmdbSearchButton(busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Button(onClick = onClick, enabled = enabled) {
+        Icon(Icons.Filled.Search, contentDescription = null)
+        Spacer(Modifier.width(8.dp))
+        Text(if (busy) "Searching…" else "Search TMDB")
     }
 }

@@ -5,11 +5,14 @@ import java.io.File
 import java.time.Instant
 
 /**
- * Apply the optional Skiko renderer override before Compose initializes.
+ * Apply the Skiko renderer override before Compose initializes.
  *
  * Read from `FILMLOGGER_RENDER_API` or `render-api.txt` in the app cache
- * directory. Used to test `OPENGL`, `DIRECT3D`, and `SOFTWARE` when the window
- * looks soft on a scaled Windows display.
+ * directory. When neither is set, Windows with fractional display scaling
+ * (125%, 150%) uses OpenGL: the Direct3D backend softens the client area at
+ * those scales, while OpenGL draws 1:1. Integer scaling and other platforms
+ * keep Skiko's default. Skiko falls back to software if OpenGL cannot start,
+ * and the override file can force `DIRECT3D` back on.
  */
 internal fun applyRendererOverride() {
     val configured = System.getenv("FILMLOGGER_RENDER_API")
@@ -18,10 +21,25 @@ internal fun applyRendererOverride() {
         ?: runCatching {
             File(platform().cacheDirectory, "render-api.txt").readText().trim()
         }.getOrNull()?.takeIf(String::isNotEmpty)
-    if (configured != null) {
-        System.setProperty("skiko.renderApi", configured.uppercase())
-    }
+    val renderer = chooseRenderer(
+        configured = configured,
+        osName = System.getProperty("os.name"),
+        screenScale = screenScale(),
+    ) ?: return
+    System.setProperty("skiko.renderApi", renderer)
 }
+
+/** Pick the Skiko renderer for [configured], falling back to the platform default. */
+internal fun chooseRenderer(configured: String?, osName: String, screenScale: Double): String? {
+    if (configured != null) return configured.uppercase()
+    val windows = osName.startsWith("Windows")
+    return if (windows && screenScale > 1.01) "OPENGL" else null
+}
+
+private fun screenScale(): Double = runCatching {
+    java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+        .defaultScreenDevice.defaultConfiguration.defaultTransform.scaleX
+}.getOrDefault(1.0)
 
 /**
  * Log uncaught exceptions to `desktop-crash.log` in the cache directory.

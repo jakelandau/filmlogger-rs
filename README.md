@@ -101,9 +101,11 @@ full commands and invariants.
 If the desktop window looks soft on a scaled display, FilmLogger appends one
 line per launch to `desktop-diagnostics.log` in the per-user cache folder
 (`%LOCALAPPDATA%\ca.jakelandau.filmlogger` on Windows,
-`$XDG_CACHE_HOME/ca.jakelandau.filmlogger` elsewhere). To test a different
-Skiko renderer, put `OPENGL`, `DIRECT3D`, or `SOFTWARE` in `render-api.txt` in
-that folder and restart the app.
+`$XDG_CACHE_HOME/ca.jakelandau.filmlogger` elsewhere). Windows uses the OpenGL
+Skiko renderer by default when display scaling is fractional (125%, 150%),
+because Direct3D softens the client area at those scales. To test a different
+renderer, put `OPENGL`, `DIRECT3D`, or `SOFTWARE` in `render-api.txt` in that
+folder and restart the app.
 
 ## License
 

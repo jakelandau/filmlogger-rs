@@ -109,11 +109,14 @@ compose.desktop {
                 menuGroup = "AudioVideo"
                 appCategory = "AudioVideo"
                 shortcut = true
+                // A white plate keeps the black reel visible on dark panels.
+                iconFile.set(project.file("src/main/resources/icons/filmlogger-linux.png"))
             }
 
             windows {
                 menuGroup = "FilmLogger"
                 shortcut = true
+                iconFile.set(project.file("icons/filmlogger.ico"))
                 // Keeps MSI upgrades in place instead of installing side by side.
                 upgradeUuid = "6f2c5b3d-5c1e-4f2a-9b7e-2f6a1d8c4e90"
             }

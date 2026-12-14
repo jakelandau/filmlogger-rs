@@ -315,9 +315,15 @@ rewrites `-` to `~`); Android uses the Actions run number as `versionCode`.
 
 Updaters: the client reads the GitHub latest-release API from `GitHubUpdater.kt`
 (`REPO = "jakelandau/filmlogger-rs"`), verifies the Ed25519 signature over
-`SHA256SUMS`, verifies the artifact SHA-256, then installs: Windows runs the
-MSI and exits, Linux hands the DEB/RPM to `xdg-open`, and Android opens the
-system APK installer. `Settings.update_channel` selects `stable` (the default)
+`SHA256SUMS`, verifies the artifact SHA-256, then installs: Windows launches one
+elevated helper that waits for the client to exit, removes the installed MSI
+product, and runs the new MSI; Linux hands the DEB/RPM to `xdg-open`; and
+Android opens the system APK installer. The Windows uninstall-first step is
+required because jpackage derives the MSI ProductCode from the app version and
+prereleases share the stable version: without it, a newer prerelease MSI is the
+same product/version and `msiexec /i` is a maintenance no-op. The helper appends
+both runs to `update.log` beside the downloaded MSI in the cache directory.
+`Settings.update_channel` selects `stable` (the default)
 or `prerelease`: stable uses `/releases/latest`, while prerelease reads the
 releases list and picks the highest semantic version. Publish prerelease tags
 with the GitHub prerelease flag so stable clients never see them. A repository

@@ -183,3 +183,7 @@ example `## [0.1.0] - 2026-11-15`.
   on Windows and Linux.
 - Desktop database import/export uses a Swing file chooser, avoiding a JVM crash
   in the native AWT dialog.
+- Windows updates now uninstall the installed MSI product before running the new
+  package. Prereleases share the stable version and therefore the MSI
+  ProductCode, so the previous flow re-ran the same product and exited without
+  installing anything.

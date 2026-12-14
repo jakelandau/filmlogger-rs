@@ -20,7 +20,7 @@ pub use domain::{
     LibraryFilm, NewLogDetails, Projection, Rating, RatingBoard, ScreenClass, Settings,
     UpdateChannel, Venue, WatchLog, rating_board, rating_boards,
 };
-pub use error::Error;
+pub use error::{Error, HttpFailure};
 pub use service::FilmLogger;
 pub use store::{MonthViewings, RatingCounts, Stats, Store, VenueCounts};
 pub use tmdb::{COMPILED_API_KEY, Movie, MovieSummary, SearchPage, TmdbClient};

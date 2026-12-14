@@ -1067,6 +1067,28 @@ impl NewLogDetails {
 
 // --- LoggerError ---------------------------------------------------------
 
+/// Replace any `api_key=...` query value in a user-facing detail.
+///
+/// The core already classifies transport failures without their URL, so this is
+/// defense in depth: a future error path must not be able to print the key.
+fn redact_api_key(detail: &str) -> String {
+    const MARKER: &str = "api_key=";
+    if !detail.contains(MARKER) {
+        return detail.to_owned();
+    }
+    let mut out = String::with_capacity(detail.len());
+    let mut rest = detail;
+    while let Some(position) = rest.find(MARKER) {
+        out.push_str(&rest[..position + MARKER.len()]);
+        out.push_str("***");
+        rest = &rest[position + MARKER.len()..];
+        let end = rest.find(['&', ' ', ')', '"', '\'']).unwrap_or(rest.len());
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 impl From<core::Error> for LoggerError {
     fn from(e: core::Error) -> Self {
         match e {
@@ -1079,12 +1101,12 @@ impl From<core::Error> for LoggerError {
             core::Error::Serde(err) => LoggerError::Serde {
                 detail: err.to_string(),
             },
-            core::Error::Http(err) => LoggerError::Http {
-                detail: err.to_string(),
+            core::Error::Http { kind } => LoggerError::Http {
+                detail: redact_api_key(&kind.to_string()),
             },
             core::Error::Api { status, message } => LoggerError::Api {
                 status: i32::from(status),
-                detail: message,
+                detail: redact_api_key(&message),
             },
             core::Error::FilmNotFound => LoggerError::FilmNotFound,
             core::Error::LogNotFound { id } => LoggerError::LogNotFound { id },
@@ -1130,12 +1152,33 @@ impl From<core::Error> for LoggerError {
 
 #[cfg(test)]
 mod tests {
-    use super::{default_parts, film_id_from_key, film_key_of, format_from_parts, format_parts};
+    use super::{
+        default_parts, film_id_from_key, film_key_of, format_from_parts, format_parts,
+        redact_api_key,
+    };
     use crate::types::{
         Dci, Film, Format, FormatParts, HomeMedium, Imax, Projection, ScreenClass, UpdateChannel,
         Venue,
     };
     use filmlogger_rs as core;
+
+    #[test]
+    fn api_key_query_values_are_redacted() {
+        let detail = "error sending request for url \
+                      (https://api.themoviedb.org/3/movie/1?api_key=secret-value&language=en)";
+        let redacted = redact_api_key(detail);
+        assert!(!redacted.contains("secret-value"), "{redacted}");
+        assert!(redacted.contains("api_key=***&language=en"), "{redacted}");
+    }
+
+    #[test]
+    fn sanitized_http_errors_carry_no_detail() {
+        let error = core::Error::Http {
+            kind: core::HttpFailure::Connect,
+        };
+        let converted: crate::types::LoggerError = error.into();
+        assert_eq!(converted.to_string(), "could not connect");
+    }
 
     #[test]
     fn update_channel_roundtrip() {

@@ -63,7 +63,10 @@ Compose client:
 - `shared/src/jvmCommonMain/resources/assets/` — cert icons, flags, not-rated
   placeholder, and TMDB logo, extracted through `assetUrl`.
 - `androidApp` — `MainActivity`, manifest, launcher resources, signing config.
-- `desktopApp` — JVM entry point, jpackage app-image/MSI/DEB/RPM config.
+- `desktopApp` — JVM entry point, jpackage app-image/MSI/DEB/RPM config,
+  `icons/filmlogger.ico`, and the Linux/window icon PNGs under
+  `src/main/resources/icons/`; `Main.kt` also writes the desktop rendering
+  diagnostics and applies the optional Skiko renderer override.
 
 Apps call the `FilmLogger` facade. `Store` is public mainly for tests and tools;
 it is not a second app-facing API.
@@ -170,6 +173,18 @@ it is not a second app-facing API.
     rated"); it is not board artwork and has no map entry.
 15. License: AGPL-3.0-or-later. New dependencies must be AGPL-compatible and
     recorded in `THIRD_PARTY.md`.
+16. TMDB transport failures are sanitized: `Error::Http` carries only an
+    `HttpFailure` class, never the `reqwest::Error` (its display includes the
+    request URL and a v3 `api_key`). Clients render `Throwable.userMessage`, not
+    raw exception details; the FFI also redacts any `api_key=` it sees.
+17. Desktop file pickers use Swing `JFileChooser`, never AWT `FileDialog`, which
+    has crashed the JVM inside Compose. Database import/export must not take the
+    process down.
+18. Desktop icons: Windows uses `desktopApp/icons/filmlogger.ico` unchanged;
+    Linux uses the white-plated `src/main/resources/icons/filmlogger-linux.png`
+    so the black reel stays visible on dark panels. Both are wired through
+    `iconFile` and the runtime `Window(icon = …)`. Android keeps its adaptive
+    icon with the white background layer.
 
 ## Commands and verification
 
@@ -232,6 +247,13 @@ Notes:
 - Desktop packaging uses the release host cdylib and includes
   `jdk.accessibility` for Windows screen readers. The packaged app loads the
   cdylib from `app/resources/native`; dev runs use `target/debug` via Gradle.
+- Desktop packaging needs a JDK with `jpackage`; the Android Studio JBR does not
+  include it. Locally use a full JDK 21 (for example
+  `C:\Program Files\Android\openjdk\jdk-21.0.8` on this workstation) as
+  `JAVA_HOME`. Each launch appends one rendering line to
+  `<cache>/ca.jakelandau.filmlogger/desktop-diagnostics.log`; set
+  `render-api.txt` there (or `FILMLOGGER_RENDER_API`) to `OPENGL`, `DIRECT3D`, or
+  `SOFTWARE` to test a Skiko renderer.
 - CI (`.github/workflows/ci.yml`) runs Rust tests/clippy/fmt on Windows x64,
   Windows ARM64, Linux x64/ARM64, and macOS; the Compose client tests and
   app-image packaging on Windows x64, Linux x64, and Linux ARM64; and the
@@ -280,11 +302,16 @@ Never commit secrets, keystores, signing properties, `.env`, or database files.
 `.gitignore` covers them; local signing material lives outside the repo in
 `~/.filmlogger/`.
 
-Releases: never push a tag or create a release from an agent. Tags matching
-`v*` trigger `.github/workflows/release.yml`, which builds the Windows x64 MSI,
-Linux x64/ARM64 DEB and RPM, and the signed Android APK, then publishes
-`SHA256SUMS` and `SHA256SUMS.sig`. Versions come from the tag; Android uses the
-Actions run number as `versionCode`.
+Releases: agents may cut **prereleases only**. The tag text is the only switch:
+any `-suffix` makes the `prepare` job set `prerelease=true`, which marks the
+GitHub release as a prerelease and keeps it out of `/releases/latest`, so stable
+clients never see it. Never push a stable tag (`v0.2.0`), create a release by
+hand (`gh release create`/`gh release edit --prerelease=false`), or promote an
+existing prerelease — stable cuts are human-only. Tags matching `v*` trigger
+`.github/workflows/release.yml`, which builds the Windows x64 MSI, Linux
+x64/ARM64 DEB and RPM, and the signed Android APK, then publishes `SHA256SUMS`
+and `SHA256SUMS.sig`. Versions come from the tag (MSI strips the suffix, Linux
+rewrites `-` to `~`); Android uses the Actions run number as `versionCode`.
 
 Updaters: the client reads the GitHub latest-release API from `GitHubUpdater.kt`
 (`REPO = "jakelandau/filmlogger-rs"`), verifies the Ed25519 signature over
@@ -296,3 +323,28 @@ releases list and picks the highest semantic version. Publish prerelease tags
 with the GitHub prerelease flag so stable clients never see them. A repository
 rename or asset rename requires updating the updater and the release workflow,
 plus the Android APK selection.
+
+### Cutting a prerelease
+
+Only the tag matters; there is no version file to bump and no manual release
+step. Pushing the tag is the whole action, so get the commit right first.
+
+1. Tag a commit that is already pushed to `main` and green in CI
+   (`gh run list --workflow ci.yml -L 1`). The workflow builds whatever the tag
+   points at, including commits that CI never saw; commit and push first, and do
+   not tag from a feature branch.
+2. Continue the running series shown by `git tag --sort=-v:refname` (currently
+   `v0.1.0-beta.N`) — a new suffix, never a reused tag. The `v` prefix is
+   required: `on.push.tags: ["v*"]` means an unprefixed tag runs nothing.
+
+   ```sh
+   git tag v0.1.0-beta.3
+   git push origin v0.1.0-beta.3
+   gh run list --workflow release.yml -L 1   # then: gh run watch <run-id>
+   gh release view v0.1.0-beta.3 --json isPrerelease,assets
+   ```
+3. A failed run consumes its tag. Tag the next suffix instead of force-moving or
+   deleting it, and never flip a published release's prerelease flag.
+4. Leave `## [Unreleased]` in place for a prerelease; only a stable cut renames
+   it to the version heading. The release body and notes come from the workflow,
+   so do not hand-write them.

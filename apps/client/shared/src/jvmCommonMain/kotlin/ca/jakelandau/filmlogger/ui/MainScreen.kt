@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -60,7 +61,7 @@ private const val TABS_STATS = 3
 private const val TABS_SETTINGS = 4
 
 /** Material 3 compact/medium breakpoint for the responsive shell. */
-private val CompactWidth = 600.dp
+internal val CompactWidth = 600.dp
 
 private data class MainNavItem(val tab: Int, val label: String, val icon: ImageVector)
 
@@ -110,11 +111,12 @@ fun MainScreen() {
 
     fun refresh() {
         val l = logger ?: return
+        status = null
         scope.launch {
             try {
                 refresh(l)
             } catch (t: Throwable) {
-                status = t.message ?: t.toString()
+                status = t.userMessage("Couldn't refresh the library.")
             }
         }
     }
@@ -123,12 +125,13 @@ fun MainScreen() {
         val l = logger ?: return
         filmId = key
         filmPage = null
+        status = null
         scope.launch {
             try {
                 val page = withContext(Dispatchers.IO) { l.filmPage(filmIdFromKey(key)) }
                 if (filmId == key) filmPage = page
             } catch (t: Throwable) {
-                status = t.message ?: t.toString()
+                status = t.userMessage("Couldn't open the film.")
             }
         }
     }
@@ -154,7 +157,7 @@ fun MainScreen() {
             // `InternalException`, â€¦) would otherwise vanish with the
             // `logger` still `null`.
             System.err.println("FilmLogger: failed to open logger: $t")
-            status = t.message?.ifEmpty { t.toString() } ?: t.toString()
+            status = t.userMessage("Couldn't open FilmLogger.")
         }
     }
 
@@ -176,6 +179,7 @@ fun MainScreen() {
     val showBottomBar = editingLog == null && filmId == null && tab != TABS_ADD
 
     fun selectTab(next: Int) {
+        if (tab != next) status = null
         tab = next
         editingId = null
         filmId = null
@@ -184,6 +188,7 @@ fun MainScreen() {
     }
 
     fun goBack() {
+        status = null
         when {
             editingLog != null -> editingId = null
             filmId != null -> {
@@ -207,6 +212,7 @@ fun MainScreen() {
                     modifier = Modifier.fillMaxHeight(),
                     containerColor = MaterialTheme.colorScheme.surface,
                 ) {
+                    Spacer(Modifier.weight(1f))
                     for (item in MainNavItems) {
                         NavigationRailItem(
                             selected = tab == item.tab,
@@ -216,6 +222,7 @@ fun MainScreen() {
                             alwaysShowLabel = true,
                         )
                     }
+                    Spacer(Modifier.weight(1f))
                 }
             }
             Scaffold(
@@ -320,6 +327,7 @@ fun MainScreen() {
                                         refresh()
                                     },
                                     onError = { status = it },
+                                    onErrorCleared = { status = null },
                                 )
 
                             filmId != null ->
@@ -336,6 +344,7 @@ fun MainScreen() {
                                     onChanged = { refresh() },
                                     onReload = { filmId?.let { openFilm(it) } },
                                     onError = { status = it },
+                                    onErrorCleared = { status = null },
                                 )
 
                             else ->
@@ -365,6 +374,7 @@ fun MainScreen() {
                                                 tab = TABS_ADD
                                             },
                                             onOpenTmdb = { tmdbId ->
+                                                status = null
                                                 scope.launch {
                                                     try {
                                                         val film = withContext(Dispatchers.IO) {
@@ -373,12 +383,15 @@ fun MainScreen() {
                                                         refresh()
                                                         openFilm(filmKeyOf(film.filmId))
                                                     } catch (t: Throwable) {
-                                                        status = t.message ?: t.toString()
+                                                        status = t.userMessage(
+                                                            "Couldn't open the film.",
+                                                        )
                                                     }
                                                 }
                                             },
                                             onRefresh = { refresh() },
                                             onError = { status = it },
+                                            onErrorCleared = { status = null },
                                         )
 
                                     TABS_ADD ->
@@ -392,6 +405,7 @@ fun MainScreen() {
                                                 refresh()
                                             },
                                             onError = { status = it },
+                                            onErrorCleared = { status = null },
                                         )
 
                                     TABS_STATS -> StatsView(stats = stats, catalog = cat, logs = logs)
@@ -406,6 +420,7 @@ fun MainScreen() {
                                                 refresh()
                                             },
                                             onError = { status = it },
+                                            onErrorCleared = { status = null },
                                         )
                                 }
                         }

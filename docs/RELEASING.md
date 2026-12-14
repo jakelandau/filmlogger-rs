@@ -24,7 +24,9 @@ LTS; moving them to a newer image raises the glibc floor. `ci.yml` builds and
 packages the client on the same images so a newer-glibc-only dependency fails
 before a tag is cut.
 
-No tag or release is pushed by an agent.
+Agents may push **prerelease** tags only (for example `v0.1.0-beta.3`); stable
+tags and stable releases are cut by a maintainer. The agent procedure lives in
+`AGENTS.md`.
 
 ## GitHub Actions secrets
 
@@ -147,7 +149,8 @@ git push origin v0.1.0
 The workflow sets `APP_VERSION` and the Android `versionName` from the tag;
 Android also uses the Actions run number as `versionCode`. Desktop packages use
 the normalized numeric or tilde version described above. For a prerelease, use
-a tag such as `v0.1.0-beta.1`.
+a tag such as `v0.1.0-beta.1`; that is the only variant an agent may push (see
+`AGENTS.md`), while a stable tag requires a maintainer.
 
 ## Windows MSI
 

@@ -19,9 +19,16 @@ pub enum Error {
     #[error("serialization error: {0}")]
     Serde(#[from] serde_json::Error),
 
-    /// An HTTP transport error occurred.
-    #[error("HTTP request failed: {0}")]
-    Http(#[from] reqwest::Error),
+    /// An HTTP transport failure occurred.
+    ///
+    /// The underlying [`reqwest::Error`] is deliberately not stored: its
+    /// `Display` and `Debug` output include the request URL, which carries the
+    /// TMDB v3 API key as `?api_key=...`.
+    #[error("network request failed ({kind})")]
+    Http {
+        /// The sanitized failure class.
+        kind: HttpFailure,
+    },
 
     /// The TMDB API returned a non-success status.
     #[error("TMDB API error (HTTP {status}): {message}")]
@@ -140,4 +147,61 @@ pub enum Error {
         /// The film's canonical id.
         film_id: FilmId,
     },
+}
+
+impl Error {
+    /// Convert a [`reqwest::Error`] into a sanitized [`Error::Http`].
+    ///
+    /// Only the failure class is kept. The `reqwest` error is never formatted
+    /// or stored because its `Display`/`Debug` output contains the request
+    /// URL, including any `api_key` query parameter.
+    #[must_use]
+    pub fn http(error: &reqwest::Error) -> Self {
+        Self::Http {
+            kind: HttpFailure::from_reqwest(error),
+        }
+    }
+}
+
+/// A sanitized classification of an HTTP transport failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HttpFailure {
+    /// The request or response timed out.
+    Timeout,
+    /// The connection could not be established.
+    Connect,
+    /// The response body could not be read.
+    Body,
+    /// The request could not be built or sent.
+    Request,
+    /// Any other transport failure.
+    Other,
+}
+
+impl HttpFailure {
+    fn from_reqwest(error: &reqwest::Error) -> Self {
+        if error.is_timeout() {
+            Self::Timeout
+        } else if error.is_connect() {
+            Self::Connect
+        } else if error.is_body() {
+            Self::Body
+        } else if error.is_request() {
+            Self::Request
+        } else {
+            Self::Other
+        }
+    }
+}
+
+impl std::fmt::Display for HttpFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Timeout => "timed out",
+            Self::Connect => "could not connect",
+            Self::Body => "response failed",
+            Self::Request => "request failed",
+            Self::Other => "failed",
+        })
+    }
 }

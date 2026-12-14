@@ -18,6 +18,7 @@ import javax.imageio.ImageIO
 private val isWindows = System.getProperty("os.name").startsWith("Windows")
 
 fun main() {
+    installCrashHandler()
     applyRendererOverride()
     // Packaged builds: JNA loads the cdylib from the app resources directory.
     // Dev runs set jna.library.path directly in Gradle.

@@ -24,6 +24,32 @@ internal fun applyRendererOverride() {
 }
 
 /**
+ * Log uncaught exceptions to `desktop-crash.log` in the cache directory.
+ *
+ * Compose reports some UI failures, including a blocked coroutine dispatcher,
+ * through the uncaught-exception handler rather than a JVM fatal error. The
+ * working directory is often the read-only install directory, so without this
+ * the app can close with no record of why.
+ */
+internal fun installCrashHandler() {
+    val previous = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+        runCatching {
+            val log = File(platform().cacheDirectory, "desktop-crash.log")
+            if (log.length() > 256 * 1024) log.writeText("")
+            log.appendText(
+                buildString {
+                    append(Instant.now()).append(" thread=").append(thread.name).append('\n')
+                    append(throwable.stackTraceToString())
+                    append('\n')
+                },
+            )
+        }
+        previous?.uncaughtException(thread, throwable)
+    }
+}
+
+/**
  * Append one line describing the rendering setup.
  *
  * The log stays in the per-user cache directory next to `render-api.txt`, so a

@@ -109,8 +109,12 @@ openssl pkeyutl -sign -rawin \
 4. Select the artifact for the host (Windows x64 MSI, Linux DEB/RPM for the
    running distro family, or Android APK), download it, and verify its SHA-256.
 5. Install:
-   - Windows: run the MSI with `msiexec /i <file> /passive /norestart`, then
-     exit the app so the installer can replace it.
+   - Windows: launch one elevated helper that waits for the app to exit,
+     uninstalls the installed MSI product, then runs the new MSI with
+     `msiexec /i <file> /passive /norestart` (both runs append to
+     `<cache>/updates/update.log`). Prereleases share the MSI ProductVersion,
+     so every prerelease MSI carries the same ProductCode; a plain `/i` would
+     be a same-product maintenance no-op.
    - Linux: hand the verified package to `xdg-open`; the app never invokes
      `sudo`/`pkexec`.
    - Android: open the system APK installer; Android verifies the APK
@@ -130,6 +134,13 @@ Desktop packaging has stricter version rules than the app version: the Windows
 MSI version is normalized to the numeric base (`0.1.0`) and Linux packages use
 a tilde prerelease (`0.1.0~beta.1`) so DEB and RPM accept it. The compiled
 `APP_VERSION` and Android `versionName` retain the full tag version.
+
+Every prerelease therefore shares the MSI ProductVersion and ProductCode. The
+updater removes the installed product before installing a new MSI so the
+resulting package always lands cleanly. A build that predates that behavior
+(`v0.1.0-beta.3` and earlier) cannot install a same-version MSI over itself:
+uninstall FilmLogger first, then run the new MSI once. Later updates go through
+the app.
 
 To test a prerelease, push a tag such as `v0.1.0-beta.1`, download the Android
 APK from the prerelease assets, and select Settings > Updates > Update channel >

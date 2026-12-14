@@ -229,6 +229,12 @@ Notes:
 - Gradle daemons hide the shell environment, so pass the key as
   `-PtmdbApiKey`. An empty value builds a keyless cdylib that fails at
   `Logger.open` with `NoCompiledApiKey`.
+- Gradle resolves Maven Central coordinates through Google's GCS mirror before
+  Central (`apps/client/settings.gradle.kts`). `repo.maven.apache.org` returns
+  HTTP 429 to shared GitHub runner egress IPs and Gradle does not retry 429s;
+  the mirror is listed in Maven Central's own repository metadata. Keep
+  `mavenCentral()` last as the fallback for artifacts the mirror has not
+  ingested yet (it can lag by about a day).
 - `gradlew` is committed without the execute bit; invoke it as
   `bash ./gradlew`. On Windows workstations where `bash` resolves to WSL, run
   `cmd /c "gradlew.bat <tasks> -PcargoBin=... -PndkRoot=..."` with `JAVA_HOME`

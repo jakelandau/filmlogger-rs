@@ -155,3 +155,12 @@ kotlin {
 tasks.withType<KotlinCompile>().configureEach {
     dependsOn(generateUniffiBindings, generateBuildInfo)
 }
+
+// Print the failing assertion or exception message in CI, where the HTML test
+// report is not available.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}

@@ -133,7 +133,7 @@ Linux packaging (`packageDeb`, `packageRpm`) runs in CI (or on a Linux host with
 
 ## Required manual release steps
 
-These are intentionally outside agent execution:
+These require maintainer action:
 
 1. `UPDATE_SIGNING_KEY` is set on the repository from
    `~/.filmlogger/update-signing-key.pem`; the public half is embedded in
@@ -141,8 +141,9 @@ These are intentionally outside agent execution:
    constant.
 2. The existing Android signing secrets and `TMDB_API_KEY` are confirmed (see
    `docs/RELEASING.md`).
-3. Push a `v*` tag to run the release workflow. Agents never push tags or create
-   releases.
+3. Push a `v*` tag to run the release workflow. Agents may push prerelease tags
+   only (`v0.1.0-beta.3`); stable tags and stable releases are cut by a
+   maintainer — see `AGENTS.md`.
 4. Verify install/update/uninstall on a real Windows machine and one DEB- and
    one RPM-family Linux distribution after the first published release. The
    local dry run built and launched the DEB; the Windows MSI and app-image were

@@ -151,6 +151,9 @@ example `## [0.1.0] - 2026-11-15`.
   with the actor's name and character below each photo.
 - Release tags with a prerelease suffix now publish as GitHub prereleases, with
   desktop package versions normalized for MSI, DEB, and RPM validation.
+- The Films tab puts its search field and Search TMDB button on one row at
+  600 dp and wider, with Favorites below the section chips, and wide-screen
+  navigation rail items are vertically centred.
 
 ### Removed
 
@@ -172,3 +175,11 @@ example `## [0.1.0] - 2026-11-15`.
 - Format summaries and legality checks no longer drift between desktop and
   Android because both consume the Rust catalog.
 - Legacy logs with custom formats and legacy metadata remain readable.
+- TMDB request failures no longer expose the API key or request URL; the client
+  shows a generic connection message instead.
+- Error banners clear when a new request starts or the screen changes instead of
+  staying on screen indefinitely.
+- Desktop packages and application windows now use the FilmLogger film-reel icon
+  on Windows and Linux.
+- Desktop database import/export uses a Swing file chooser, avoiding a JVM crash
+  in the native AWT dialog.

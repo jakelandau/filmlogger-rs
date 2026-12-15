@@ -23,19 +23,13 @@ enum class UpdateArtifactKind(
     ANDROID_APK(listOf(".apk"), emptyList()),
 }
 
-/** The outcome of a GitHub release check. */
-data class UpdateCheck(
-    val version: String,
-    val artifact: File?,
-    val message: String,
-)
-
 /**
  * The shared GitHub release client.
  *
  * The release publishes a `SHA256SUMS` manifest and a detached Ed25519
- * signature over that manifest. Only a verified, checksum-matching artifact is
- * returned; installation stays platform-specific.
+ * signature over that manifest. Checking for an update only reads the release
+ * metadata; nothing is downloaded until [download] is called, and only a
+ * verified, checksum-matching artifact is returned.
  */
 object GitHubUpdater {
     private const val REPO = "jakelandau/filmlogger-rs"
@@ -56,58 +50,63 @@ object GitHubUpdater {
     )
 
     /**
-     * Check the latest release for [channel] and return a verified artifact
-     * when it is newer.
+     * Check [channel] for a newer release and describe it without downloading.
      *
      * Blocking network I/O: call from `Dispatchers.IO`.
      */
-    fun check(
+    fun findUpdate(
         currentVersion: String = APP_VERSION,
         channel: UpdateChannel,
         kind: UpdateArtifactKind,
         archToken: String,
-    ): UpdateCheck {
+    ): UpdateAvailability {
         val release = fetchRelease(channel)
         val version = release.tag.removePrefix("v")
         if (!UpdateLogic.isNewer(version, currentVersion)) {
-            return UpdateCheck(
-                version = version,
-                artifact = null,
-                message = "FilmLogger is up to date (v$currentVersion).",
-            )
+            return UpdateAvailability.UpToDate(currentVersion)
         }
 
         val assetName = selectAsset(release.assets.keys, kind, archToken)
-            ?: return UpdateCheck(
-                version = version,
-                artifact = null,
-                message = "The latest release has no ${kind.suffixes.joinToString("/")} " +
+            ?: return UpdateAvailability.Unavailable(
+                "The latest release has no ${kind.suffixes.joinToString("/")} " +
                     "artifact for $archToken.",
             )
 
-        val sumsUrl = release.assets[SUMS]
-            ?: error("release is missing $SUMS")
-        val signatureUrl = release.assets[SUMS_SIG]
-            ?: error("release is missing $SUMS_SIG")
-        val sums = fetchBytes(sumsUrl)
-        val signature = fetchBytes(signatureUrl)
+        return UpdateAvailability.Available(
+            AvailableUpdate(
+                version = version,
+                assetName = assetName,
+                downloadUrl = release.assets[assetName] ?: error("missing asset URL"),
+                sumsUrl = release.assets[SUMS] ?: error("release is missing $SUMS"),
+                signatureUrl = release.assets[SUMS_SIG]
+                    ?: error("release is missing $SUMS_SIG"),
+                kind = kind,
+            ),
+        )
+    }
+
+    /**
+     * Download and verify the artifact for [update].
+     *
+     * Verifies the Ed25519 signature over `SHA256SUMS`, then the artifact's
+     * SHA-256. Blocking network/disk I/O: call from `Dispatchers.IO`.
+     */
+    fun download(update: AvailableUpdate): File {
+        val sums = fetchBytes(update.sumsUrl)
+        val signature = fetchBytes(update.signatureUrl)
         verifySignature(sums, signature)
 
-        val expected = parseChecksums(sums)[assetName]
-            ?: error("$assetName is not listed in $SUMS")
-        val target = File(platform().cacheDirectory, "updates/$assetName")
+        val expected = parseChecksums(sums)[update.assetName]
+            ?: error("${update.assetName} is not listed in $SUMS")
+        val target = File(platform().cacheDirectory, "updates/${update.assetName}")
         target.parentFile?.mkdirs()
-        fetchToFile(release.assets[assetName] ?: error("missing asset URL"), target)
+        fetchToFile(update.downloadUrl, target)
         val actual = sha256(target)
         if (!actual.equals(expected, ignoreCase = true)) {
             target.delete()
-            error("checksum mismatch for $assetName")
+            error("checksum mismatch for ${update.assetName}")
         }
-        return UpdateCheck(
-            version = version,
-            artifact = target,
-            message = "Downloaded v$version.",
-        )
+        return target
     }
 
     private fun fetchRelease(channel: UpdateChannel): Release = when (channel) {

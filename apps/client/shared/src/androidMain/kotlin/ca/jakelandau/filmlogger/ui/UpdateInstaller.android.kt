@@ -8,15 +8,19 @@ import uniffi.filmlogger_rs_ffi.UpdateChannel
 actual fun updateInstaller(): UpdateInstaller = AndroidUpdateInstaller
 
 private object AndroidUpdateInstaller : UpdateInstaller {
-    override suspend fun checkAndInstall(channel: UpdateChannel): String =
+    override suspend fun checkForUpdate(channel: UpdateChannel): UpdateAvailability =
         withContext(Dispatchers.IO) {
-            val check = GitHubUpdater.check(
+            GitHubUpdater.findUpdate(
                 channel = channel,
                 kind = UpdateArtifactKind.ANDROID_APK,
                 archToken = "arm64",
             )
-            val apk = check.artifact ?: return@withContext check.message
+        }
+
+    override suspend fun installUpdate(update: AvailableUpdate): String =
+        withContext(Dispatchers.IO) {
+            val apk = GitHubUpdater.download(update)
             Updater.install(AndroidPlatform.applicationContext, apk)
-            "${check.message} Opening the Android installer…"
+            "Downloaded v${update.version}. Opening the Android installer…"
         }
 }

@@ -69,6 +69,31 @@ tasks.matching {
     inputs.file(releaseCdylib)
 }
 
+// jpackage's WiX UI has an optional ExitDialog checkbox but no launch action
+// wired to it. Patch the built MSI to show "Launch FilmLogger" (checked by
+// default) and start the installed exe on Finish. Runs after packageMsi on
+// Windows and is idempotent.
+val patchMsiLaunchOption = tasks.register<Exec>("patchMsiLaunchOption") {
+    group = "compose desktop"
+    description = "Adds the Launch FilmLogger checkbox to the MSI exit dialog."
+    onlyIf { isWindows }
+    val msiDir = layout.buildDirectory.dir("compose/binaries/main/msi").get().asFile
+    commandLine(
+        "powershell",
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        file("scripts/patch-msi.ps1").absolutePath,
+        "-MsiDir",
+        msiDir.absolutePath,
+    )
+}
+tasks.matching { it.name == "packageMsi" }.configureEach {
+    finalizedBy(patchMsiLaunchOption)
+}
+
 // Dev runs load the debug cdylib directly from the Cargo workspace target dir.
 tasks.withType<JavaExec>().configureEach {
     if (name == "run") {

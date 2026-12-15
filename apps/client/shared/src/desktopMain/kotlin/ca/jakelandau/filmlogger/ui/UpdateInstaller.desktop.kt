@@ -25,20 +25,28 @@ private val UNINSTALL_ROOTS = listOf(
 private data class InstallOutcome(val message: String, val replacesClient: Boolean = false)
 
 private object DesktopUpdateInstaller : UpdateInstaller {
-    override suspend fun checkAndInstall(channel: UpdateChannel): String =
+    override suspend fun checkForUpdate(channel: UpdateChannel): UpdateAvailability =
         withContext(Dispatchers.IO) {
             val kind = updateKind()
-                ?: return@withContext "Updates are not available for this platform."
+                ?: return@withContext UpdateAvailability.Unavailable(
+                    "Updates are not available for this platform.",
+                )
             if (isWindows() && archToken() != "x64") {
-                return@withContext "Windows ARM64 updates are not available."
+                return@withContext UpdateAvailability.Unavailable(
+                    "Windows ARM64 updates are not available.",
+                )
             }
-            val check = GitHubUpdater.check(
+            GitHubUpdater.findUpdate(
                 channel = channel,
                 kind = kind,
                 archToken = archToken(),
             )
-            val artifact = check.artifact ?: return@withContext check.message
-            val outcome = install(kind, artifact)
+        }
+
+    override suspend fun installUpdate(update: AvailableUpdate): String =
+        withContext(Dispatchers.IO) {
+            val artifact = GitHubUpdater.download(update)
+            val outcome = install(update.kind, artifact)
             if (outcome.replacesClient) {
                 // The elevated helper waits for this process to exit before it
                 // removes the old product and runs the new MSI.

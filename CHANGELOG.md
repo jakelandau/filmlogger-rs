@@ -163,6 +163,8 @@ example `## [0.1.0] - 2026-11-15`.
 - A newer release now shows an "Update available" dialog with Download &
   Install / Not now (from the startup check and Settings) instead of
   downloading and launching the installer automatically on launch.
+- The Logs and Films tabs lay out two cards per row at 600 dp and wider;
+  narrow screens keep one card per row.
 
 ### Removed
 

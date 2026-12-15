@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,6 +55,7 @@ import uniffi.filmlogger_rs_ffi.Logger
 import uniffi.filmlogger_rs_ffi.LoggerException
 import uniffi.filmlogger_rs_ffi.MovieSummary
 import uniffi.filmlogger_rs_ffi.SearchPage
+import uniffi.filmlogger_rs_ffi.filmKeyOf
 
 private val filmTabs = listOf(
     FilmTab.SEEN to "Seen",
@@ -196,9 +199,9 @@ fun FilmsView(
     val needle = search.trim().lowercase()
     val visible = visibleLibraryFilms(films, tab, favoritesOnly, search)
 
-    Column(Modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val wide = maxWidth >= CompactWidth
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= CompactWidth
+        Column(Modifier.fillMaxSize()) {
             val searchLabel =
                 if (tab == FilmTab.COLLECTIONS) "Search collections" else "Search films"
             val showTmdbSearch = tab != FilmTab.COLLECTIONS
@@ -277,7 +280,6 @@ fun FilmsView(
                     }
                 }
             }
-        }
 
         if (tab == FilmTab.COLLECTIONS) {
             CollectionsList(
@@ -285,6 +287,7 @@ fun FilmsView(
                 collections = collections,
                 loading = loadingCollections,
                 search = needle,
+                wide = wide,
                 libraryByTmdb = libraryByTmdb,
                 addingTmdb = addingTmdb,
                 addingCollection = addingCollection,
@@ -296,13 +299,15 @@ fun FilmsView(
             return@Column
         }
 
-        LazyColumn(
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(if (wide) 2 else 1),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             tmdbResults?.let { page ->
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(
                         "TMDB results for “$searchedQuery”",
                         modifier = Modifier.headingSemantics(),
@@ -310,7 +315,7 @@ fun FilmsView(
                     )
                 }
                 if (page.results.isEmpty()) {
-                    item {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
                         Text(
                             "No TMDB results.",
                             style = MaterialTheme.typography.bodyMedium,
@@ -318,7 +323,7 @@ fun FilmsView(
                         )
                     }
                 }
-                items(page.results) { result ->
+                items(page.results, key = { it.id }) { result ->
                     TmdbResultRow(
                         result = result,
                         entry = libraryByTmdb[result.id],
@@ -328,7 +333,7 @@ fun FilmsView(
                     )
                 }
                 if (page.page < page.totalPages) {
-                    item {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
                         TextButton(
                             onClick = { searchTmdb(page.page + 1) },
                             enabled = !searchBusy,
@@ -338,7 +343,7 @@ fun FilmsView(
                     }
                 }
                 if (visible.isNotEmpty()) {
-                    item {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
                         Text(
                             if (tab == FilmTab.SEEN) "Seen" else "Bucket List",
                             modifier = Modifier.headingSemantics(),
@@ -348,9 +353,12 @@ fun FilmsView(
                 }
             }
             if (visible.isNotEmpty()) {
-                items(visible) { entry -> FilmRow(entry, onClick = { onOpen(entry) }) }
+                items(
+                    visible,
+                    key = { filmKeyOf(it.film.filmId) },
+                ) { entry -> FilmRow(entry, onClick = { onOpen(entry) }) }
             } else {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -386,7 +394,7 @@ fun FilmsView(
                 }
             }
         }
-
+        }
     }
 }
 
@@ -476,6 +484,7 @@ private fun CollectionsList(
     collections: Map<Long, Collection>,
     loading: Boolean,
     search: String,
+    wide: Boolean,
     libraryByTmdb: Map<Long, FilmListEntry>,
     addingTmdb: Long?,
     addingCollection: Long?,
@@ -524,13 +533,15 @@ private fun CollectionsList(
             .thenBy { it.name.lowercase() },
     )
 
-    LazyColumn(
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(if (wide) 2 else 1),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (search.isEmpty()) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
                     "$completed of ${grouped.size} collections completed",
                     style = MaterialTheme.typography.bodyMedium,
@@ -538,7 +549,7 @@ private fun CollectionsList(
                 )
             }
         }
-        items(ordered) { collection ->
+        items(ordered, key = { it.id }) { collection ->
             CollectionCard(
                 collection = collection,
                 libraryByTmdb = libraryByTmdb,

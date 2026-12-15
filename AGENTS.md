@@ -55,6 +55,10 @@ Compose client:
   format picker/cards, cert resolvers, `TimeUtils`, `StatsTime`, `LogFilters`,
   `FilmSections`, `GitHubUpdater`, and the responsive shell.
 - `shared/src/jvmCommonMain/App.kt` — Material theme, Coil singleton, `MainScreen`.
+- Responsive layout: below 600 dp (`CompactWidth`) the shell uses the bottom
+  navigation and the Logs and Films lists stay single-column; at 600 dp and
+  wider it uses the navigation rail and those lists lay out two cards per row
+  (section headers and empty states span the full width).
 - `shared/src/jvmCommonMain/Platform.kt` — `platform()` seam: database/cache
   paths, bundled-asset streams, and URL opening.
 - Other seams: `PlatformBackHandler`, `DateTimePickerButton`,

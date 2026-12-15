@@ -59,6 +59,7 @@ fun SettingsView(
     boards: List<RatingBoard>,
     onSettingsChanged: () -> Unit,
     onImported: () -> Unit,
+    onUpdateAvailable: (AvailableUpdate) -> Unit,
     onError: (String) -> Unit,
     onErrorCleared: () -> Unit,
 ) {
@@ -340,14 +341,25 @@ fun SettingsView(
             onClick = {
                 onErrorCleared()
                 updateBusy = true
+                updateStatus = null
                 val selectedChannel = settings?.updateChannel ?: UpdateChannel.STABLE
                 scope.launch {
-                    val message = withContext(Dispatchers.IO) {
-                        runCatching { updateInstaller().checkAndInstall(selectedChannel) }
-                            .getOrElse { it.userMessage("Update check failed") }
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching { updateInstaller().checkForUpdate(selectedChannel) }
+                            .getOrElse {
+                                UpdateAvailability.Unavailable(
+                                    it.userMessage("Update check failed"),
+                                )
+                            }
                     }
-                    updateStatus = message
                     updateBusy = false
+                    when (result) {
+                        is UpdateAvailability.Available -> onUpdateAvailable(result.update)
+                        is UpdateAvailability.UpToDate ->
+                            updateStatus = "FilmLogger is up to date (v${result.version})."
+                        is UpdateAvailability.Unavailable ->
+                            updateStatus = result.message
+                    }
                 }
             },
             enabled = !updateBusy,

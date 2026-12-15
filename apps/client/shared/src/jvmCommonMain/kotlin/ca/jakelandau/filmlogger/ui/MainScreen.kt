@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -28,6 +30,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -94,6 +97,10 @@ fun MainScreen() {
     // Bumped when the database is replaced by an import, so per-tab caches
     // (resolved collections) are rebuilt from the new data.
     var dataEpoch by remember { mutableStateOf(0) }
+    var pendingUpdate by remember { mutableStateOf<AvailableUpdate?>(null) }
+    var updateInstalling by remember { mutableStateOf(false) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+    var updateDone by remember { mutableStateOf<String?>(null) }
 
     suspend fun refresh(l: Logger): UpdateChannel {
         val triple = withContext(Dispatchers.IO) {
@@ -143,13 +150,13 @@ fun MainScreen() {
             logger = opened
             catalog = loadedCatalog
             val channel = refresh(opened)
-            withContext(Dispatchers.IO) {
-                try {
-                    updateInstaller().checkAndInstall(channel)
-                } catch (_: Exception) {
-                    // The explicit Settings check reports failures; the startup
-                    // check stays silent.
-                }
+            // The startup check only looks for a newer release; installing
+            // waits for the user to confirm in the update dialog.
+            val availability = withContext(Dispatchers.IO) {
+                runCatching { updateInstaller().checkForUpdate(channel) }.getOrNull()
+            }
+            if (availability is UpdateAvailability.Available) {
+                pendingUpdate = availability.update
             }
         } catch (t: Throwable) {
             // `LoggerException` carries the domain error; anything else (a
@@ -197,6 +204,28 @@ fun MainScreen() {
             }
             tab != TABS_LOGS -> selectTab(TABS_LOGS)
         }
+    }
+
+    fun installPendingUpdate(update: AvailableUpdate) {
+        if (updateInstalling) return
+        updateInstalling = true
+        updateError = null
+        updateDone = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { updateInstaller().installUpdate(update) }
+            }
+            updateInstalling = false
+            result.onSuccess { updateDone = it }
+                .onFailure { updateError = it.userMessage("Update failed") }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (updateInstalling) return
+        pendingUpdate = null
+        updateError = null
+        updateDone = null
     }
 
     PlatformBackHandler(enabled = editingLog != null || filmId != null || tab != TABS_LOGS) {
@@ -419,6 +448,11 @@ fun MainScreen() {
                                                 dataEpoch += 1
                                                 refresh()
                                             },
+                                            onUpdateAvailable = { update ->
+                                                updateError = null
+                                                updateDone = null
+                                                pendingUpdate = update
+                                            },
                                             onError = { status = it },
                                             onErrorCleared = { status = null },
                                         )
@@ -427,6 +461,60 @@ fun MainScreen() {
                     }
                 }
             }
+        }
+
+        pendingUpdate?.let { update ->
+            val done = updateDone
+            AlertDialog(
+                onDismissRequest = {
+                    if (done == null) dismissUpdateDialog()
+                },
+                title = { Text("Update available") },
+                text = {
+                    Column {
+                        Text("FilmLogger v${update.version} is available.")
+                        when {
+                            done != null -> {
+                                Spacer(Modifier.height(8.dp))
+                                Text(done)
+                            }
+                            updateInstalling -> {
+                                Spacer(Modifier.height(8.dp))
+                                Text("Downloading and installing…")
+                            }
+                            updateError != null -> {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    updateError.orEmpty(),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    if (done != null) {
+                        TextButton(onClick = { dismissUpdateDialog() }) { Text("Close") }
+                    } else {
+                        TextButton(
+                            onClick = { installPendingUpdate(update) },
+                            enabled = !updateInstalling,
+                        ) {
+                            Text(if (updateInstalling) "Installing…" else "Download & Install")
+                        }
+                    }
+                },
+                dismissButton = {
+                    if (done == null) {
+                        TextButton(
+                            onClick = { dismissUpdateDialog() },
+                            enabled = !updateInstalling,
+                        ) {
+                            Text("Not now")
+                        }
+                    }
+                },
+            )
         }
     }
 }

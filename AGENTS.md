@@ -65,8 +65,10 @@ Compose client:
 - `androidApp` — `MainActivity`, manifest, launcher resources, signing config.
 - `desktopApp` — JVM entry point, jpackage app-image/MSI/DEB/RPM config,
   `icons/filmlogger.ico`, and the Linux/window icon PNGs under
-  `src/main/resources/icons/`; `Main.kt` also writes the desktop rendering
-  diagnostics and applies the optional Skiko renderer override.
+  `src/main/resources/icons/`, plus `scripts/patch-msi.ps1` (runs after
+  `packageMsi` and adds the "Launch FilmLogger" checkbox to the MSI exit
+  dialog); `Main.kt` also writes the desktop rendering diagnostics and applies
+  the optional Skiko renderer override.
 
 Apps call the `FilmLogger` facade. `Store` is public mainly for tests and tools;
 it is not a second app-facing API.
@@ -336,21 +338,34 @@ and `SHA256SUMS.sig`. Versions come from the tag (MSI strips the suffix, Linux
 rewrites `-` to `~`); Android uses the Actions run number as `versionCode`.
 
 Updaters: the client reads the GitHub latest-release API from `GitHubUpdater.kt`
-(`REPO = "jakelandau/filmlogger-rs"`), verifies the Ed25519 signature over
-`SHA256SUMS`, verifies the artifact SHA-256, then installs: Windows launches one
-elevated helper that waits for the client to exit, removes the installed MSI
-product, and runs the new MSI; Linux hands the DEB/RPM to `xdg-open`; and
-Android opens the system APK installer. The Windows uninstall-first step is
-required because jpackage derives the MSI ProductCode from the app version and
-prereleases share the stable version: without it, a newer prerelease MSI is the
-same product/version and `msiexec /i` is a maintenance no-op. The helper appends
-both runs to `update.log` beside the downloaded MSI in the cache directory.
-`Settings.update_channel` selects `stable` (the default)
-or `prerelease`: stable uses `/releases/latest`, while prerelease reads the
-releases list and picks the highest semantic version. Publish prerelease tags
-with the GitHub prerelease flag so stable clients never see them. A repository
-rename or asset rename requires updating the updater and the release workflow,
-plus the Android APK selection.
+(`REPO = "jakelandau/filmlogger-rs"`). `UpdateInstaller.checkForUpdate` only
+looks up the release and selects the host artifact; nothing is downloaded until
+the user confirms in the "Update available" dialog (`Download & Install` /
+`Not now`). Both the startup check and Settings > Check for Updates open that
+dialog (Android shows it too), and installing verifies the Ed25519 signature
+over `SHA256SUMS` and the artifact SHA-256 before launching the installer:
+Windows launches one elevated helper that waits for the client to exit, removes
+the installed MSI product, and runs the new MSI; Linux hands the DEB/RPM to
+`xdg-open`; and Android opens the system APK installer. The Windows
+uninstall-first step is required because jpackage derives the MSI ProductCode
+from the app version and prereleases share the stable version: without it, a
+newer prerelease MSI is the same product/version and `msiexec /i` is a
+maintenance no-op. The helper appends both runs to `update.log` beside the
+downloaded MSI in the cache directory. `Settings.update_channel` selects
+`stable` (the default) or `prerelease`: stable uses `/releases/latest`, while
+prerelease reads the releases list and picks the highest semantic version.
+Publish prerelease tags with the GitHub prerelease flag so stable clients never
+see them. A repository rename or asset rename requires updating the updater and
+the release workflow, plus the Android APK selection.
+
+The MSI exit dialog has a checked-by-default "Launch FilmLogger" checkbox.
+jpackage's WiX UI already defines the optional checkbox but no action; the
+`patchMsiLaunchOption` finalizer runs `scripts/patch-msi.ps1` after
+`packageMsi` to set `WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT`/
+`WIXUI_EXITDIALOGOPTIONALCHECKBOX` and add a `LaunchFilmLogger` custom action
+published on Finish. If the jpackage template or the exe name changes, check
+that patch still applies (the script skips only when the property already
+exists; verify the ControlEvent/CustomAction rows too).
 
 ### Cutting a prerelease
 

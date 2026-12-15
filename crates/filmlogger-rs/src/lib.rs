@@ -21,6 +21,6 @@ pub use domain::{
     UpdateChannel, Venue, WatchLog, rating_board, rating_boards,
 };
 pub use error::{Error, HttpFailure};
-pub use service::FilmLogger;
-pub use store::{MonthViewings, RatingCounts, Stats, Store, VenueCounts};
+pub use service::{FilmLogger, StatsScope};
+pub use store::{MonthViewings, RatingCounts, RewatchedFilm, Stats, Store, VenueCounts};
 pub use tmdb::{COMPILED_API_KEY, Movie, MovieSummary, SearchPage, TmdbClient};

@@ -3,7 +3,9 @@
 //! the database, and check the aggregate breakdowns.
 
 use filmlogger_rs::domain::{Dci, FilmId, Format, HomeMedium, Imax, Projection, ScreenClass};
-use filmlogger_rs::{Error, FilmLogger, NewLogDetails, Rating, TmdbClient, Venue, WatchLog};
+use filmlogger_rs::{
+    Error, FilmLogger, NewLogDetails, Rating, StatsScope, TmdbClient, Venue, WatchLog,
+};
 use serde_json::{Value, json};
 use tokio::runtime::Builder;
 use wiremock::matchers::path;
@@ -347,6 +349,44 @@ fn stats_breakdowns() {
             count: 3
         }]
     );
+}
+
+#[test]
+fn stats_for_year_limits_counts_but_keeps_full_rewatch_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("watch_log.db");
+    let server = start_tmdb("Fight Club");
+    let logger = logger_at(&db, &server);
+    let store = logger.store();
+    let film = FilmId::Imdb("tt0137523".into());
+    let at = |value: &str| {
+        chrono::DateTime::parse_from_rfc3339(value)
+            .unwrap()
+            .with_timezone(&chrono::Utc)
+    };
+    for (watched_at, venue, format) in [
+        ("2020-06-01T12:00:00Z", Venue::Home, bluray()),
+        ("2021-06-01T12:00:00Z", Venue::Home, bluray()),
+        ("2021-07-01T12:00:00Z", Venue::Home, bluray()),
+    ] {
+        let mut log = WatchLog::now(film.clone(), "Fight Club", venue);
+        log.watched_at = at(watched_at);
+        log.format = Some(format);
+        store.insert(log).unwrap();
+    }
+
+    let stats = logger.stats_for(StatsScope::Year(2021)).unwrap();
+    assert_eq!(stats.total_viewings, 2);
+    assert_eq!(stats.distinct_films, 1);
+    assert_eq!(stats.rewatches, 2);
+    assert_eq!(stats.rewatched_films, 1);
+    assert_eq!(stats.top_rewatched_films.len(), 1);
+    assert_eq!(stats.top_rewatched_films[0].repeat_viewings, 2);
+    assert_eq!(stats.rewatches_by_year.get(&2021), Some(&2));
+    assert_eq!(stats.first_viewed_at, Some(at("2021-06-01T12:00:00Z")));
+
+    let invalid = logger.stats_for(StatsScope::Year(i32::MAX));
+    assert!(matches!(invalid, Err(Error::InvalidStatsScope { .. })));
 }
 
 #[test]

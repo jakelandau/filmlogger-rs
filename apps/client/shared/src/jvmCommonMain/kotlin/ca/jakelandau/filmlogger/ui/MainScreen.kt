@@ -437,7 +437,22 @@ fun MainScreen() {
                                             onErrorCleared = { status = null },
                                         )
 
-                                    TABS_STATS -> StatsView(stats = stats, catalog = cat, logs = logs)
+                                    TABS_STATS -> StatsView(
+                                        logger = l,
+                                        allTimeStats = stats,
+                                        catalog = cat,
+                                        logs = logs,
+                                        selectedBoard = board,
+                                        boardName = boards.firstOrNull { it.region == board }?.name
+                                            ?: board,
+                                        onAdd = {
+                                            preselected = null
+                                            editingId = null
+                                            filmId = null
+                                            filmPage = null
+                                            tab = TABS_ADD
+                                        },
+                                    )
 
                                     TABS_SETTINGS ->
                                         SettingsView(

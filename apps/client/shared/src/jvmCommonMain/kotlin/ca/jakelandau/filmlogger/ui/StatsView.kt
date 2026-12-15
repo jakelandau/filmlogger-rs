@@ -1,13 +1,13 @@
 package ca.jakelandau.filmlogger.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,14 +17,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,365 +38,887 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
+import java.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import uniffi.filmlogger_rs_ffi.CountEntry
 import uniffi.filmlogger_rs_ffi.FormatCatalog
+import uniffi.filmlogger_rs_ffi.Logger
 import uniffi.filmlogger_rs_ffi.Stats
 import uniffi.filmlogger_rs_ffi.WatchLog
 
-/** Slice colors, shared with the desktop stats screen. */
-private val FAMILY_COLORS = mapOf(
-    "dci" to Color(0xFFD489A4),
-    "imax" to Color(0xFF8FC4E8),
-    "film" to Color(0xFFFFB27A),
-)
-private val FALLBACK_COLOR = Color(0xFF9D95A3)
-private val RATING_UP_COLOR = Color(0xFF8FE3C0)
-private val RATING_DOWN_COLOR = Color(0xFFE5484D)
-private val VENUE_THEATRE_COLOR = Color(0xFF8FC4E8)
-private val VENUE_HOME_COLOR = Color(0xFF8FE3C0)
-
-/** One pie slice: label, count, and slice color. */
-private data class Slice(val label: String, val count: Int, val color: Color)
-
-/** The switchable timeline views, matching the desktop buttons. */
-private enum class TimelineMode(val label: String) {
-    YEAR("Year"),
-    MONTH("Month"),
-    WEEKDAY("Weekday"),
-    TIME_OF_DAY("Time"),
-}
-
 /**
- * Aggregate statistics over the stored logs. Section order, labels, and
- * values match the desktop Stats tab exactly.
+ * The Stats tab. Counts, percentages, coverage, and period semantics come
+ * from the Rust core; weekday and time-of-day buckets stay client-side in each
+ * viewing's own zone, using the logs inside the selected period.
  */
 @Composable
-fun StatsView(stats: Stats?, catalog: FormatCatalog, logs: List<WatchLog>) {
-    if (stats == null) {
+fun StatsView(
+    logger: Logger,
+    allTimeStats: Stats?,
+    catalog: FormatCatalog,
+    logs: List<WatchLog>,
+    selectedBoard: String,
+    boardName: String,
+    onAdd: () -> Unit,
+) {
+    if (allTimeStats == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("Loading…", style = MaterialTheme.typography.bodyMedium)
         }
         return
     }
 
-    val mediumLabels = catalog.mediums.associate { it.key to it.label }
-    val flagLabels = catalog.flagLabels.associate { it.key to it.label }
-    val ratings = ratingSlices(stats)
-    val families = familySlices(stats)
+    var period by remember { mutableStateOf<StatsPeriod>(StatsPeriod.AllTime) }
+    var loadedPeriod by remember { mutableStateOf<StatsPeriod>(StatsPeriod.AllTime) }
+    var scopedStats by remember { mutableStateOf<Stats?>(allTimeStats) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var retry by remember { mutableStateOf(0) }
+    val now = remember(period) { Instant.now() }
+    val options = remember(logs, now) {
+        buildList {
+            add(StatsPeriod.AllTime)
+            add(StatsPeriod.ThisYear)
+            add(StatsPeriod.Last12Months)
+            addAll(availableStatYears(logs, now).map { StatsPeriod.Year(it) })
+        }
+    }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
-    ) {
-        item {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                StatCard(Modifier.weight(1f), stats.totalViewings.toString(), "Total viewings")
-                StatCard(Modifier.weight(1f), stats.distinctFilms.toString(), "Distinct films")
+    LaunchedEffect(period, allTimeStats, retry) {
+        loadError = null
+        if (period == StatsPeriod.AllTime) {
+            loadedPeriod = StatsPeriod.AllTime
+            scopedStats = allTimeStats
+            return@LaunchedEffect
+        }
+        val target = period
+        try {
+            val loaded = withContext(Dispatchers.IO) { logger.statsFor(target.toScope()) }
+            if (period == target) {
+                scopedStats = loaded
+                loadedPeriod = target
             }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                StatCard(Modifier.weight(1f), stats.viewingsByVenue.theatre.toString(), "Theatre")
-                StatCard(Modifier.weight(1f), stats.viewingsByVenue.home.toString(), "Home")
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            if (period == target) {
+                loadError = t.userMessage("Couldn't load statistics for this period.")
             }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        }
+    }
+
+    val shownStats = scopedStats?.takeIf { loadedPeriod == period }
+    val scopedLogs = remember(logs, period) { logsInPeriod(logs, period, now) }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val expanded = maxWidth >= CompactWidth
+        val horizontalPadding = if (expanded) 24.dp else 16.dp
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = horizontalPadding, vertical = 12.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 1200.dp)
+                    .align(Alignment.CenterHorizontally),
             ) {
-                StatCard(Modifier.weight(1f), stats.rewatches.toString(), "Rewatches")
-                StatCard(Modifier.weight(1f), rewatchRate(stats), "Rewatch rate")
-            }
-            val meta = metaLine(stats)
-            if (meta.isNotEmpty()) {
+                ScopeChips(options, period) { period = it }
                 Spacer(Modifier.height(12.dp))
+                when {
+                    loadError != null -> StatusCard(
+                        title = "Couldn't load statistics",
+                        body = loadError ?: "",
+                        actionLabel = "Try again",
+                        onAction = { retry += 1 },
+                    )
+
+                    shownStats == null -> Box(
+                        Modifier.fillMaxWidth().height(180.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Loading…", style = MaterialTheme.typography.bodyMedium)
+                    }
+
+                    shownStats.totalViewings == 0u -> EmptyStats(
+                        period = period,
+                        onAdd = onAdd,
+                        onShowAll = { period = StatsPeriod.AllTime },
+                    )
+
+                    else -> StatsContent(
+                        stats = shownStats,
+                        scopedLogs = scopedLogs,
+                        period = period,
+                        now = now,
+                        catalog = catalog,
+                        selectedBoard = selectedBoard,
+                        boardName = boardName,
+                        expanded = expanded,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScopeChips(
+    options: List<StatsPeriod>,
+    selected: StatsPeriod,
+    onSelect: (StatsPeriod) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (option in options) {
+            FilterChip(
+                selected = option == selected,
+                onClick = { if (option != selected) onSelect(option) },
+                label = { Text(option.label(), maxLines = 1) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyStats(period: StatsPeriod, onAdd: () -> Unit, onShowAll: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                if (period == StatsPeriod.AllTime) "No viewings yet" else "No viewings in this period",
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                if (period == StatsPeriod.AllTime) {
+                    "Log a viewing to start building your statistics."
+                } else {
+                    "Try another year or choose All time."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            if (period == StatsPeriod.AllTime) {
+                Button(onClick = onAdd) { Text("Log a viewing") }
+            } else {
+                TextButton(onClick = onShowAll) { Text("Show all time") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusCard(
+    title: String,
+    body: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(body, style = MaterialTheme.typography.bodyMedium)
+            TextButton(
+                onClick = onAction,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ),
+            ) { Text(actionLabel) }
+        }
+    }
+}
+
+@Composable
+private fun StatsContent(
+    stats: Stats,
+    scopedLogs: List<WatchLog>,
+    period: StatsPeriod,
+    now: Instant,
+    catalog: FormatCatalog,
+    selectedBoard: String,
+    boardName: String,
+    expanded: Boolean,
+) {
+    val total = stats.totalViewings.toInt()
+    val rewatches = stats.rewatches.toInt()
+    val runtimeKnown = stats.runtimeKnownViewings.toInt()
+
+    val kpis = listOf(
+        Kpi(
+            value = stats.totalViewings.toString(),
+            label = "Viewings",
+            detail = cadencePerMonth(total, period, stats.firstViewedAt, now)
+                ?.let(::cadenceLabel)
+                .orEmpty(),
+        ),
+        Kpi(
+            value = stats.distinctFilms.toString(),
+            label = "Seen films",
+            detail = when {
+                stats.rewatchedFilms == 0u -> "Each seen once"
+                else -> "${stats.rewatchedFilms} seen again"
+            },
+        ),
+        Kpi(
+            value = formatWatchTime(stats.totalRuntimeMinutes),
+            label = "Watch time",
+            detail = when {
+                runtimeKnown == 0 -> "No runtime information"
+                runtimeKnown == total -> "Runtime known for every viewing"
+                else -> "Runtime for $runtimeKnown of $total viewings"
+            },
+        ),
+        Kpi(
+            value = rewatches.toString(),
+            label = "Repeat viewings",
+            detail = "${percentOf(rewatches, total)}% of viewings",
+        ),
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        StatsCard("At a glance") {
+            if (expanded) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (kpi in kpis) {
+                        StatTile(kpi, Modifier.weight(1f).fillMaxHeight())
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        StatTile(kpis[0], Modifier.weight(1f).fillMaxHeight())
+                        StatTile(kpis[1], Modifier.weight(1f).fillMaxHeight())
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        StatTile(kpis[2], Modifier.weight(1f).fillMaxHeight())
+                        StatTile(kpis[3], Modifier.weight(1f).fillMaxHeight())
+                    }
+                }
+            }
+            val span = statsSpanLabel(period, stats.firstViewedAt, stats.lastViewedAt)
+            if (span != null) {
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    meta,
+                    span,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        val whenCard: @Composable () -> Unit = {
+            WhenCard(stats, scopedLogs, period, now, expanded)
+        }
+        val howCard: @Composable () -> Unit = {
+            HowCard(stats, catalog)
+        }
+        val whatCard: @Composable () -> Unit = {
+            WhatCard(stats, selectedBoard, boardName)
+        }
+        val moreCard: @Composable () -> Unit = {
+            MoreCard(stats)
+        }
+
+        if (expanded) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    whenCard()
+                    whatCard()
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    howCard()
+                    moreCard()
+                }
+            }
+        } else {
+            whenCard()
+            howCard()
+            whatCard()
+            moreCard()
+        }
+    }
+}
+
+private data class Kpi(val value: String, val label: String, val detail: String)
+
+@Composable
+private fun StatTile(kpi: Kpi, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text(kpi.value, style = MaterialTheme.typography.headlineSmall, maxLines = 1)
+            Spacer(Modifier.height(2.dp))
+            Text(kpi.label, style = MaterialTheme.typography.labelLarge)
+            if (kpi.detail.isNotEmpty()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    kpi.detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatsCard(
+    title: String,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(title, modifier = Modifier.headingSemantics(), style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(10.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun GroupTitle(title: String, caption: String? = null) {
+    Text(title, style = MaterialTheme.typography.titleMedium)
+    if (!caption.isNullOrEmpty()) {
+        Text(
+            caption,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun WhenCard(
+    stats: Stats,
+    scopedLogs: List<WatchLog>,
+    period: StatsPeriod,
+    now: Instant,
+    expanded: Boolean,
+) {
+    val years = remember(stats, period, now) { yearColumns(stats, period, now) }
+    val months = remember(stats) { monthColumns(stats) }
+    val weekdays = remember(scopedLogs) { weekdayColumns(scopedLogs) }
+    val times = remember(scopedLogs) { timeOfDayColumns(scopedLogs) }
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.tertiary
+
+    StatsCard("When you watch") {
+        var firstGroup = true
+        if (years.size >= 2) {
+            GroupTitle("By year", "First and repeat viewings")
+            Spacer(Modifier.height(6.dp))
+            ChartLegend(
+                listOf("First viewings" to primary, "Repeat viewings" to secondary),
+            )
+            Spacer(Modifier.height(8.dp))
+            ColumnChart(years, stacked = true)
+            firstGroup = false
+        }
+        if (months.isNotEmpty()) {
+            if (!firstGroup) Spacer(Modifier.height(16.dp))
+            val monthTitle = if (
+                period == StatsPeriod.AllTime || period == StatsPeriod.Last12Months
+            ) {
+                "By calendar month (all years)"
+            } else {
+                "By calendar month"
+            }
+            GroupTitle(monthTitle)
+            Spacer(Modifier.height(8.dp))
+            ColumnChart(months)
+            firstGroup = false
+        }
+        val hasWeekdays = weekdays.any { it.total > 0 }
+        val hasTimes = times.any { it.total > 0 }
+        if (hasWeekdays || hasTimes) {
+            if (!firstGroup) Spacer(Modifier.height(16.dp))
+            if (expanded) {
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        GroupTitle("Weekday")
+                        Spacer(Modifier.height(8.dp))
+                        ColumnChart(weekdays)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        GroupTitle("Time of day")
+                        Spacer(Modifier.height(8.dp))
+                        ColumnChart(times)
+                    }
+                }
+            } else {
+                GroupTitle("Weekday")
+                Spacer(Modifier.height(8.dp))
+                ColumnChart(weekdays)
+                Spacer(Modifier.height(16.dp))
+                GroupTitle("Time of day")
+                Spacer(Modifier.height(8.dp))
+                ColumnChart(times)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Weekdays and times use each viewing's local time zone.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColumnChart(
+    columns: List<StatsChartColumn>,
+    stacked: Boolean = false,
+) {
+    if (columns.isEmpty()) return
+    val max = columns.maxOf { it.total }
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.tertiary
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    val scrollable = columns.size > 12
+    val spacing = if (columns.size > 7) 2.dp else 4.dp
+    val rowModifier = if (scrollable) {
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+    } else {
+        Modifier.fillMaxWidth()
+    }
+    Row(
+        modifier = rowModifier,
+        horizontalArrangement = Arrangement.spacedBy(spacing),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        for (column in columns) {
+            val description = if (stacked) {
+                "${column.description}: ${column.total} viewings, " +
+                    "${column.firstViewings} first, ${column.repeatViewings} repeat"
+            } else {
+                "${column.description}: ${column.total} viewings"
+            }
+            Column(
+                modifier = (if (scrollable) Modifier.width(32.dp) else Modifier.weight(1f))
+                    .clearAndSetSemantics { contentDescription = description },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    column.total.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                )
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(84.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    if (column.total > 0 && max > 0) {
+                        val fraction = column.total.toFloat() / max.toFloat()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth(0.56f)
+                                .fillMaxHeight(fraction)
+                                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)),
+                        ) {
+                            if (stacked) {
+                                val repeat = column.repeatViewings.coerceIn(0, column.total)
+                                val first = column.total - repeat
+                                if (repeat > 0) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .weight(repeat.toFloat())
+                                            .background(secondary),
+                                    )
+                                }
+                                if (first > 0) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .weight(first.toFloat())
+                                            .background(primary),
+                                    )
+                                }
+                            } else {
+                                Box(Modifier.fillMaxSize().background(primary))
+                            }
+                        }
+                    }
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(track),
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    column.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChartLegend(items: List<Pair<String, Color>>) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for ((label, color) in items) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(10.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(color),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+private data class SplitSegment(val label: String, val count: Int, val color: Color)
+
+@Composable
+private fun SplitBar(segments: List<SplitSegment>, total: Int) {
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(16.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(track),
+    ) {
+        for (segment in segments) {
+            if (segment.count > 0) {
+                Box(
+                    Modifier
+                        .weight(segment.count.toFloat())
+                        .fillMaxHeight()
+                        .background(segment.color),
+                )
+            }
+        }
+    }
+    if (total <= 0) return
+    Spacer(Modifier.height(8.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        for (segment in segments) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(10.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(segment.color),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    segment.label,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    shareLabel(segment.count, total),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.height(16.dp))
         }
-
-        val venues = venueSlices(stats)
-        if (venues.isNotEmpty()) {
-            item { PieSection("Viewings by venue", venues) }
-        }
-        if (ratings.isNotEmpty()) {
-            item { PieSection("Ratings", ratings) }
-        }
-        item { TimelineSection(stats, logs) }
-        if (families.isNotEmpty()) {
-            item { PieSection("Viewings by projection family", families) }
-        }
-        breakdownValues(
-            "Home viewings by medium",
-            countEntries(stats.viewingsByMedium) { mediumLabels[it] ?: it },
-        )
-        breakdownValues(
-            "Viewings by presentation flag",
-            countEntries(stats.viewingsByFlag) { flagLabels[it] ?: it },
-        )
-        breakdownValues("Top genres", topGenres(stats))
-        breakdownValues(
-            "Films by age rating",
-            countEntries(stats.filmsByCertification) { it },
-        )
-        item { Spacer(Modifier.height(12.dp)) }
     }
 }
 
-/** `Total film runtime watched: …`, omitted when no runtime is known. */
-private fun metaLine(stats: Stats): String {
-    if (stats.totalViewings == 0u || stats.totalRuntimeMinutes == 0u) return ""
-    return "Total film runtime watched: ${formatDuration(stats.totalRuntimeMinutes)}"
-}
-
-/** `Xh Ym`, `Xh` on the hour, `Ym` under an hour. */
-private fun formatDuration(minutes: UInt): String {
-    val total = minutes.toLong()
-    val hours = total / 60
-    val rest = total % 60
-    return when {
-        hours == 0L -> "${rest}m"
-        rest == 0L -> "${hours}h"
-        else -> "${hours}h ${rest}m"
+@Composable
+private fun BarRow(
+    label: String,
+    value: String,
+    fraction: Float,
+    color: Color = MaterialTheme.colorScheme.primary,
+) {
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
+            Text(
+                label,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(track),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                    .fillMaxHeight()
+                    .background(color),
+            )
+        }
     }
 }
 
-private fun rewatchRate(stats: Stats): String {
-    if (stats.totalViewings == 0u) return "—"
-    val pct = (stats.rewatches.toDouble() / stats.totalViewings.toDouble() * 100).roundToInt()
-    return "$pct%"
+@Composable
+private fun ShareBarRows(entries: List<Pair<String, Int>>, total: Int) {
+    val max = entries.maxOfOrNull { it.second } ?: 0
+    Column {
+        for ((label, count) in entries) {
+            BarRow(
+                label = label,
+                value = shareLabel(count, total),
+                fraction = if (max == 0) 0f else count.toFloat() / max.toFloat(),
+            )
+        }
+    }
 }
 
-/** Liked/disliked slices; both are listed once anything is rated. */
-private fun ratingSlices(stats: Stats): List<Slice> {
-    if (stats.ratings.up + stats.ratings.down == 0u) return emptyList()
-    return listOf(
-        Slice("👍 Liked", stats.ratings.up.toInt(), RATING_UP_COLOR),
-        Slice("👎 Disliked", stats.ratings.down.toInt(), RATING_DOWN_COLOR),
-    )
-}
-
-/** Theatre/home slices; the venue cards above use the same labels. */
-private fun venueSlices(stats: Stats): List<Slice> {
+@Composable
+private fun HowCard(stats: Stats, catalog: FormatCatalog) {
+    val mediumLabels = catalog.mediums.associate { it.key to it.label }
+    val flagLabels = catalog.flagLabels.associate { it.key to it.label }
+    val total = stats.totalViewings.toInt()
     val theatre = stats.viewingsByVenue.theatre.toInt()
     val home = stats.viewingsByVenue.home.toInt()
-    if (theatre + home == 0) return emptyList()
-    return listOf(
-        Slice("Theatre", theatre, VENUE_THEATRE_COLOR),
-        Slice("Home", home, VENUE_HOME_COLOR),
-    )
+    val theatreFormats = sortedCounts(stats.viewingsByProjectionFamily) { familyLabel(it) }
+    val homeMedia = sortedCounts(stats.viewingsByMedium) { mediumLabels[it] ?: it }
+    val flags = sortedCounts(stats.viewingsByFlag) { flagLabels[it] ?: it }
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.tertiary
+
+    StatsCard("How you watch") {
+        GroupTitle("Venue")
+        Spacer(Modifier.height(8.dp))
+        SplitBar(
+            segments = listOf(
+                SplitSegment("Theatre", theatre, primary),
+                SplitSegment("Home", home, secondary),
+            ),
+            total = total,
+        )
+
+        if (theatre > 0 && theatreFormats.isNotEmpty()) {
+            Spacer(Modifier.height(16.dp))
+            GroupTitle("Theatre formats", "$theatre theatre viewings")
+            ShareBarRows(theatreFormats, theatre)
+        }
+        if (home > 0 && homeMedia.isNotEmpty()) {
+            Spacer(Modifier.height(16.dp))
+            GroupTitle("Home media", "$home home viewings")
+            ShareBarRows(homeMedia, home)
+        }
+        if (flags.isNotEmpty()) {
+            Spacer(Modifier.height(16.dp))
+            GroupTitle(
+                "Special formats",
+                "Share of all viewings; one viewing can have more than one.",
+            )
+            ShareBarRows(flags, total)
+        }
+    }
 }
 
-/** One slice per projection family, count descending then key ascending. */
-private fun familySlices(stats: Stats): List<Slice> = stats.viewingsByProjectionFamily
-    .sortedWith(compareByDescending<CountEntry> { it.count }.thenBy { it.key })
-    .map { entry ->
-        Slice(familyLabel(entry.key), entry.count.toInt(), FAMILY_COLORS[entry.key] ?: FALLBACK_COLOR)
+@Composable
+private fun WhatCard(stats: Stats, selectedBoard: String, boardName: String) {
+    val total = stats.totalViewings.toInt()
+    val up = stats.ratings.up.toInt()
+    val down = stats.ratings.down.toInt()
+    val unrated = stats.ratings.unrated.toInt()
+    val rated = up + down
+    val liked = MaterialTheme.colorScheme.primary
+    val disliked = MaterialTheme.colorScheme.error
+    val unmarked = MaterialTheme.colorScheme.outline
+
+    StatsCard("What you watch") {
+        GroupTitle(
+            "Ratings",
+            if (rated == 0) {
+                "No viewings rated yet."
+            } else {
+                "${percentOf(up, rated)}% of rated viewings were liked · " +
+                    "$rated of $total viewings rated"
+            },
+        )
+        Spacer(Modifier.height(8.dp))
+        SplitBar(
+            segments = listOf(
+                SplitSegment("Liked", up, liked),
+                SplitSegment("Disliked", down, disliked),
+                SplitSegment("Not rated", unrated, unmarked),
+            ),
+            total = total,
+        )
+
+        val genres = sortedCounts(stats.viewingsByGenre).take(8)
+        val genreKnown = stats.viewingsWithGenreData.toInt()
+        Spacer(Modifier.height(16.dp))
+        GroupTitle(
+            "Top genres",
+            when {
+                genreKnown == 0 -> "Genre information isn't available for these viewings."
+                genreKnown < total ->
+                    "A film can have several genres, so shares can add to more than 100%. " +
+                        "Film details cover $genreKnown of $total viewings."
+                else -> "A film can have several genres, so shares can add to more than 100%."
+            },
+        )
+        if (genres.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            ShareBarRows(genres, total)
+        }
+
+        val certifications = sortedCounts(stats.filmsByCertification, notRatedLast = true)
+        val films = stats.distinctFilms.toInt()
+        val board = boardName.ifBlank { selectedBoard }
+        Spacer(Modifier.height(16.dp))
+        GroupTitle(
+            "Seen films by age rating",
+            "Using the $board board · each seen film counts once",
+        )
+        if (certifications.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            ShareBarRows(certifications, films)
+        }
     }
+}
 
-/** Count-descending, key-ascending `(label, count)` entries. */
-private fun countEntries(entries: List<CountEntry>, label: (String) -> String): List<Pair<String, Int>> =
-    entries
-        .sortedWith(compareByDescending<CountEntry> { it.count }.thenBy { it.key })
-        .map { label(it.key) to it.count.toInt() }
+@Composable
+private fun MoreCard(stats: Stats) {
+    val total = stats.totalViewings.toInt()
+    val decades = stats.viewingsByDecade.sortedBy { it.key }
+    val decadeKnown = stats.viewingsWithReleaseYear.toInt()
+    val topRewatched = stats.topRewatchedFilms
+    if (decades.isEmpty() && topRewatched.isEmpty()) return
 
-/** Genres by viewing count, count descending then name ascending, first 10. */
-private fun topGenres(stats: Stats): List<Pair<String, Int>> = stats.viewingsByGenre
-    .sortedWith(compareByDescending<CountEntry> { it.count }.thenBy { it.key })
-    .take(10)
-    .map { it.key to it.count.toInt() }
+    StatsCard("More about your viewing") {
+        if (decades.isNotEmpty()) {
+            GroupTitle(
+                "Release decades",
+                if (decadeKnown < total) {
+                    "Share of viewings with a known release year · " +
+                        "$decadeKnown of $total viewings"
+                } else {
+                    "Share of viewings with a known release year"
+                },
+            )
+            Spacer(Modifier.height(4.dp))
+            ShareBarRows(decades.map { it.key to it.count.toInt() }, decadeKnown)
+        }
+        if (topRewatched.isNotEmpty()) {
+            if (decades.isNotEmpty()) Spacer(Modifier.height(16.dp))
+            GroupTitle(
+                "Most rewatched",
+                "Films with repeat viewings in this period",
+            )
+            val max = topRewatched.maxOf { it.repeatViewings.toInt() }
+            Column {
+                for (film in topRewatched) {
+                    val repeatViewings = film.repeatViewings.toInt()
+                    BarRow(
+                        label = film.title,
+                        value = if (repeatViewings == 1) {
+                            "1 repeat viewing"
+                        } else {
+                            "$repeatViewings repeat viewings"
+                        },
+                        fraction = if (max == 0) 0f else repeatViewings.toFloat() / max.toFloat(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Count-descending, key-ascending entries; optionally keep "Not rated" last. */
+private fun sortedCounts(
+    entries: List<CountEntry>,
+    notRatedLast: Boolean = false,
+    label: (String) -> String = { it },
+): List<Pair<String, Int>> = entries
+    .sortedWith(
+        compareBy<CountEntry> { if (notRatedLast && it.key == "Not rated") 1 else 0 }
+            .thenByDescending { it.count }
+            .thenBy { it.key },
+    )
+    .map { label(it.key) to it.count.toInt() }
 
 private fun familyLabel(key: String): String = when (key) {
     "dci" -> "Digital (DCI)"
     "imax" -> "IMAX"
     "film" -> "Film"
     else -> key
-}
-
-/** A pie plus legend, rendered as one list item. */
-@Composable
-private fun PieSection(title: String, slices: List<Slice>) {
-    val total = slices.sumOf { it.count }
-    if (total == 0) return
-    Text(title, modifier = Modifier.headingSemantics(), style = MaterialTheme.typography.titleLarge)
-    // Match the first bar row's offset below its header (~16dp + row padding).
-    Spacer(Modifier.height(16.dp))
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Canvas(Modifier.size(140.dp)) {
-            var start = -90f
-            for (slice in slices) {
-                if (slice.count == 0) continue
-                val sweep = 360f * slice.count / total
-                drawArc(
-                    color = slice.color,
-                    startAngle = start,
-                    sweepAngle = sweep,
-                    useCenter = true,
-                )
-                start += sweep
-            }
-        }
-        Spacer(Modifier.width(20.dp))
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            for (slice in slices) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(10.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(slice.color),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        slice.label,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        slice.count.toString(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-    Spacer(Modifier.height(12.dp))
-}
-
-/** Year, month, weekday, and time viewings in one section. */
-@Composable
-private fun TimelineSection(stats: Stats, logs: List<WatchLog>) {
-    val yearEntries = stats.viewingsByYear
-        .sortedByDescending { it.year }
-        .map { it.year.toString() to it.count.toInt() }
-    // The core returns calendar months across all years, January first.
-    val monthEntries = stats.viewingsByMonth.map { it.key to it.count.toInt() }
-    val weekdayEntries = weekdayCounts(logs)
-    val timeOfDayEntries = timeOfDayCounts(logs)
-    if (yearEntries.isEmpty() && monthEntries.isEmpty() && weekdayEntries.isEmpty() &&
-        timeOfDayEntries.isEmpty()
-    ) {
-        return
-    }
-
-    var mode by remember { mutableStateOf(TimelineMode.YEAR) }
-    val entries = when (mode) {
-        TimelineMode.YEAR -> yearEntries
-        TimelineMode.MONTH -> monthEntries
-        TimelineMode.WEEKDAY -> weekdayEntries
-        TimelineMode.TIME_OF_DAY -> timeOfDayEntries
-    }
-    Text("Viewings over time", modifier = Modifier.headingSemantics(), style = MaterialTheme.typography.titleLarge)
-    Spacer(Modifier.height(8.dp))
-    Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        for (option in TimelineMode.entries) {
-            FilterChip(
-                selected = mode == option,
-                onClick = { mode = option },
-                label = { Text(option.label, maxLines = 1) },
-            )
-        }
-    }
-    Spacer(Modifier.height(8.dp))
-    val max = entries.maxOfOrNull { it.second } ?: 0
-    Column(Modifier.fillMaxWidth()) {
-        for ((label, count) in entries) BreakdownRow(label, count, max)
-    }
-    Spacer(Modifier.height(12.dp))
-}
-
-/** Add one breakdown section (title plus proportional-bar rows) to the list. */
-private fun LazyListScope.breakdownValues(title: String, entries: List<Pair<String, Int>>) {
-    if (entries.isEmpty()) return
-    val max = entries.maxOf { it.second }
-    item {
-        Text(title, modifier = Modifier.headingSemantics(), style = MaterialTheme.typography.titleLarge)
-        Spacer(Modifier.height(8.dp))
-        Column(Modifier.fillMaxWidth()) {
-            for ((label, count) in entries) BreakdownRow(label, count, max)
-        }
-        Spacer(Modifier.height(12.dp))
-    }
-}
-
-@Composable
-private fun BreakdownRow(label: String, count: Int, max: Int) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            modifier = Modifier.width(150.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .height(12.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(MaterialTheme.colorScheme.surface),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(if (max == 0) 0f else count.toFloat() / max)
-                    .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.primary),
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Text(count.toString(), style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-@Composable
-private fun StatCard(modifier: Modifier, value: String, label: String) {
-    Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-    ) {
-        Column(
-            Modifier.padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(value, style = MaterialTheme.typography.headlineMedium)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
 }

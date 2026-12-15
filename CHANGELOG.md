@@ -75,6 +75,13 @@ example `## [0.1.0] - 2026-11-15`.
   with recency as the tie-break).
 - Flag and name for every rating board in Settings, and an export/import
   status line.
+- Stats period filters (All time, This year, Last 12 months, and earlier years),
+  with scoped aggregates computed by the Rust core. Rewatch classification
+  keeps using each film's full history.
+- Stats coverage and context: unrated viewings, known-runtime, genre, and
+  release-year coverage counts, first/last viewing instants, seen-once versus
+  rewatched film counts, release-decade and top-rewatched breakdowns, and
+  per-year repeat viewings.
 
 ### Changed
 
@@ -165,6 +172,13 @@ example `## [0.1.0] - 2026-11-15`.
   downloading and launching the installer automatically on launch.
 - The Logs and Films tabs lay out two cards per row at 600 dp and wider;
   narrow screens keep one card per row.
+- The Stats tab is now grouped into At a glance, When you watch, How you watch,
+  What you watch, and More about your viewing. Counts appear with named
+  denominators and percentages, pies are replaced by split and horizontal bars,
+  first/repeat viewings are stacked by year, calendar months and all weekday
+  and time-of-day buckets stay visible including empty ones, and wide layouts
+  use two columns with four KPI tiles. Empty periods offer a clear next step
+  instead of zero-filled cards.
 
 ### Removed
 

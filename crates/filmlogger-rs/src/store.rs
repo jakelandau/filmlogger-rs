@@ -341,104 +341,63 @@ impl Store {
     /// Returns [`Error::Sqlite`] on a read failure, or [`Error::Serde`] if a
     /// stored document cannot be deserialized.
     pub fn stats(&self) -> Result<Stats, Error> {
+        self.stats_in_range(None, None)
+    }
+
+    /// Aggregate statistics over logs whose `watched_at` falls in the
+    /// half-open interval `[start, end)`. `None` leaves that side unbounded.
+    ///
+    /// Rewatch classification always uses a film's complete history, even when
+    /// the viewing itself falls inside the range. Film-level counts (distinct
+    /// films, rewatched films, top rewatched films, and the certification
+    /// breakdown) are limited to viewings in the range; a film counts as
+    /// rewatched when at least one in-range viewing is a repeat.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Sqlite`] on a read failure, or [`Error::Serde`] if a
+    /// stored document cannot be deserialized.
+    pub fn stats_in_range(
+        &self,
+        start: Option<DateTime<Utc>>,
+        end: Option<DateTime<Utc>>,
+    ) -> Result<Stats, Error> {
         let films = self.film_aggregates()?;
-        let rewatches = self.rewatch_count()?;
         let board = self.settings()?.selected_board;
-        let mut stmt = self.conn.prepare("SELECT id, doc FROM watch_log")?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, doc FROM watch_log ORDER BY watched_at_ms, id")?;
         let mut rows = stmt.query([])?;
-        let mut by_venue = VenueCounts::default();
-        let mut ratings = RatingCounts::default();
-        let mut by_year = BTreeMap::new();
-        let mut by_month: BTreeMap<u32, usize> = BTreeMap::new();
-        let mut by_family = BTreeMap::new();
-        let mut by_medium = BTreeMap::new();
-        let mut by_flag = BTreeMap::new();
-        let mut by_genre: BTreeMap<String, usize> = BTreeMap::new();
-        let mut by_certification: BTreeMap<String, usize> = BTreeMap::new();
-        let mut total_runtime_minutes: u64 = 0;
-        let mut films_seen: HashSet<FilmId> = HashSet::new();
-        let mut total_viewings = 0;
+        let mut accumulator = StatsAccumulator::default();
         while let Some(row) = rows.next()? {
             let id: i64 = row.get(0)?;
             let doc: String = row.get(1)?;
             let log = decode(id, &doc)?;
-            total_viewings += 1;
-            if films_seen.insert(log.film_id.clone()) {
-                let certification = films
-                    .get(&log.film_id)
-                    .and_then(|film| film.certifications.as_ref())
-                    .and_then(|certifications| certifications.get(&board))
-                    .unwrap_or("Not rated");
-                *by_certification
-                    .entry(certification.to_owned())
-                    .or_default() += 1;
-            }
-            match log.venue {
-                Venue::Theatre => by_venue.theatre += 1,
-                Venue::Home => by_venue.home += 1,
-            }
-            match log.rating {
-                Some(Rating::Up) => ratings.up += 1,
-                Some(Rating::Down) => ratings.down += 1,
-                None => {}
-            }
-            if let Some(film) = films.get(&log.film_id) {
-                for name in &film.genres {
-                    *by_genre.entry(name.clone()).or_default() += 1;
-                }
-                total_runtime_minutes += film.runtime_minutes;
-            }
-            *by_year.entry(log.watched_at.year()).or_default() += 1;
-            *by_month.entry(log.watched_at.month()).or_default() += 1;
-            count_format(
-                log.format.as_ref(),
-                &mut by_family,
-                &mut by_medium,
-                &mut by_flag,
-            );
+            accumulator.record(&log, &films, &board, start, end);
         }
-        let viewings_by_month = by_month
-            .into_iter()
-            .map(|(month, count)| MonthViewings {
-                month: NaiveDate::from_ymd_opt(2000, month, 1)
-                    .map_or_else(|| month.to_string(), |date| date.format("%B").to_string()),
-                count,
-            })
-            .collect();
-        Ok(Stats {
-            total_viewings,
-            distinct_films: films_seen.len(),
-            viewings_by_venue: by_venue,
-            viewings_by_year: by_year,
-            viewings_by_month,
-            viewings_by_projection_family: by_family,
-            viewings_by_medium: by_medium,
-            viewings_by_flag: by_flag,
-            ratings,
-            viewings_by_genre: by_genre,
-            films_by_certification: by_certification,
-            total_runtime_minutes,
-            rewatches,
-        })
+        Ok(accumulator.finish())
     }
 
-    /// The per-film inputs [`Store::stats`] needs: genre names and runtime in
-    /// minutes (0 when unknown).
+    /// The per-film inputs [`Store::stats_in_range`] needs. `runtime_minutes`
+    /// is `None` when the runtime is missing or non-positive.
     fn film_aggregates(&self) -> Result<HashMap<FilmId, FilmAggregate>, Error> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT film_id, genres, runtime_minutes, certifications FROM films")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT film_id, title, release_year, genres, runtime_minutes, certifications \
+             FROM films",
+        )?;
         let rows = stmt.query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
-                row.get::<_, Option<i64>>(2)?,
-                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<i32>>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, Option<i64>>(4)?,
+                row.get::<_, Option<String>>(5)?,
             ))
         })?;
         let mut aggregates = HashMap::new();
         for row in rows {
-            let (key, genres, runtime, certifications) = row?;
+            let (key, title, release_year, genres, runtime, certifications) = row?;
             let Ok(film_id) = FilmId::from_key(&key) else {
                 continue;
             };
@@ -450,26 +409,17 @@ impl Store {
             aggregates.insert(
                 film_id,
                 FilmAggregate {
+                    title,
+                    release_year,
                     genres: genres.into_iter().map(|g| g.name).collect(),
-                    runtime_minutes: runtime.map_or(0, |m| u64::try_from(m.max(0)).unwrap_or(0)),
+                    runtime_minutes: runtime
+                        .filter(|m| *m > 0)
+                        .map(|m| u64::try_from(m).unwrap_or(0)),
                     certifications,
                 },
             );
         }
         Ok(aggregates)
-    }
-
-    /// The number of viewings that are not their film's first viewing.
-    fn rewatch_count(&self) -> Result<usize, Error> {
-        let n: i64 = self.conn.query_row(
-            "SELECT COUNT(*) FROM (
-                 SELECT ROW_NUMBER() OVER (PARTITION BY film_id ORDER BY watched_at_ms, id) AS ordinal
-                 FROM watch_log
-             ) WHERE ordinal > 1",
-            [],
-            |row| row.get(0),
-        )?;
-        Ok(usize::try_from(n).unwrap_or(usize::MAX))
     }
 
     /// The database file path this store is open on (`:memory:` for
@@ -898,11 +848,185 @@ struct FilmDisplay {
     certifications: Option<Certifications>,
 }
 
-/// The per-film inputs [`Store::stats`] aggregates.
+/// The per-film inputs [`Store::stats_in_range`] aggregates.
 struct FilmAggregate {
+    title: String,
+    release_year: Option<i32>,
     genres: Vec<String>,
-    runtime_minutes: u64,
+    runtime_minutes: Option<u64>,
     certifications: Option<Certifications>,
+}
+
+/// Mutable accumulation state for [`Store::stats_in_range`].
+#[derive(Default)]
+struct StatsAccumulator {
+    by_venue: VenueCounts,
+    ratings: RatingCounts,
+    by_year: BTreeMap<i32, usize>,
+    rewatches_by_year: BTreeMap<i32, usize>,
+    by_month: BTreeMap<u32, usize>,
+    by_family: BTreeMap<String, usize>,
+    by_medium: BTreeMap<String, usize>,
+    by_flag: BTreeMap<String, usize>,
+    by_genre: BTreeMap<String, usize>,
+    by_certification: BTreeMap<String, usize>,
+    by_decade: BTreeMap<String, usize>,
+    total_runtime_minutes: u64,
+    runtime_known_viewings: usize,
+    genre_known_viewings: usize,
+    release_year_known_viewings: usize,
+    films_seen: HashSet<FilmId>,
+    film_viewings: HashMap<FilmId, (String, usize)>,
+    ordinals: HashMap<FilmId, usize>,
+    total_viewings: usize,
+    rewatches: usize,
+    first_viewed_at: Option<DateTime<Utc>>,
+    last_viewed_at: Option<DateTime<Utc>>,
+}
+
+impl StatsAccumulator {
+    fn record(
+        &mut self,
+        log: &WatchLog,
+        films: &HashMap<FilmId, FilmAggregate>,
+        board: &str,
+        start: Option<DateTime<Utc>>,
+        end: Option<DateTime<Utc>>,
+    ) {
+        // Count every viewing for the film so rewatch status reflects the
+        // complete history even when this row is outside the range.
+        let ordinal = {
+            let next = self.ordinals.entry(log.film_id.clone()).or_default();
+            *next += 1;
+            *next
+        };
+        let in_range =
+            start.is_none_or(|s| log.watched_at >= s) && end.is_none_or(|e| log.watched_at < e);
+        if !in_range {
+            return;
+        }
+        self.total_viewings += 1;
+        self.first_viewed_at = Some(
+            self.first_viewed_at
+                .map_or(log.watched_at, |t| t.min(log.watched_at)),
+        );
+        self.last_viewed_at = Some(
+            self.last_viewed_at
+                .map_or(log.watched_at, |t| t.max(log.watched_at)),
+        );
+        if ordinal > 1 {
+            self.rewatches += 1;
+            *self
+                .rewatches_by_year
+                .entry(log.watched_at.year())
+                .or_default() += 1;
+            let title = films
+                .get(&log.film_id)
+                .map_or_else(|| log.title.clone(), |film| film.title.clone());
+            self.film_viewings
+                .entry(log.film_id.clone())
+                .and_modify(|(_, count)| *count += 1)
+                .or_insert((title, 1));
+        }
+        if self.films_seen.insert(log.film_id.clone()) {
+            let certification = films
+                .get(&log.film_id)
+                .and_then(|film| film.certifications.as_ref())
+                .and_then(|certifications| certifications.get(board))
+                .unwrap_or("Not rated");
+            *self
+                .by_certification
+                .entry(certification.to_owned())
+                .or_default() += 1;
+        }
+        match log.venue {
+            Venue::Theatre => self.by_venue.theatre += 1,
+            Venue::Home => self.by_venue.home += 1,
+        }
+        match log.rating {
+            Some(Rating::Up) => self.ratings.up += 1,
+            Some(Rating::Down) => self.ratings.down += 1,
+            None => self.ratings.unrated += 1,
+        }
+        if let Some(film) = films.get(&log.film_id) {
+            if !film.genres.is_empty() {
+                self.genre_known_viewings += 1;
+            }
+            for name in &film.genres {
+                *self.by_genre.entry(name.clone()).or_default() += 1;
+            }
+            if let Some(minutes) = film.runtime_minutes {
+                self.total_runtime_minutes += minutes;
+                self.runtime_known_viewings += 1;
+            }
+            if let Some(year) = film.release_year {
+                self.release_year_known_viewings += 1;
+                let decade = year.div_euclid(10) * 10;
+                *self.by_decade.entry(format!("{decade}s")).or_default() += 1;
+            }
+        }
+        *self.by_year.entry(log.watched_at.year()).or_default() += 1;
+        *self.by_month.entry(log.watched_at.month()).or_default() += 1;
+        count_format(
+            log.format.as_ref(),
+            &mut self.by_family,
+            &mut self.by_medium,
+            &mut self.by_flag,
+        );
+    }
+
+    fn finish(self) -> Stats {
+        let viewings_by_month = self
+            .by_month
+            .into_iter()
+            .map(|(month, count)| MonthViewings {
+                month: NaiveDate::from_ymd_opt(2000, month, 1)
+                    .map_or_else(|| month.to_string(), |date| date.format("%B").to_string()),
+                count,
+            })
+            .collect();
+        let mut top_rewatched_films: Vec<RewatchedFilm> = self
+            .film_viewings
+            .into_iter()
+            .map(|(film_id, (title, repeat_viewings))| RewatchedFilm {
+                film_id,
+                title,
+                repeat_viewings,
+            })
+            .collect();
+        let rewatched_films = top_rewatched_films.len();
+        top_rewatched_films.sort_by(|a, b| {
+            b.repeat_viewings
+                .cmp(&a.repeat_viewings)
+                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+                .then_with(|| a.film_id.key().cmp(&b.film_id.key()))
+        });
+        top_rewatched_films.truncate(5);
+        Stats {
+            total_viewings: self.total_viewings,
+            distinct_films: self.films_seen.len(),
+            viewings_by_venue: self.by_venue,
+            viewings_by_year: self.by_year,
+            viewings_by_month,
+            viewings_by_projection_family: self.by_family,
+            viewings_by_medium: self.by_medium,
+            viewings_by_flag: self.by_flag,
+            ratings: self.ratings,
+            viewings_by_genre: self.by_genre,
+            films_by_certification: self.by_certification,
+            viewings_by_decade: self.by_decade,
+            total_runtime_minutes: self.total_runtime_minutes,
+            runtime_known_viewings: self.runtime_known_viewings,
+            viewings_with_genre_data: self.genre_known_viewings,
+            viewings_with_release_year: self.release_year_known_viewings,
+            rewatches: self.rewatches,
+            rewatched_films,
+            rewatches_by_year: self.rewatches_by_year,
+            first_viewed_at: self.first_viewed_at,
+            last_viewed_at: self.last_viewed_at,
+            top_rewatched_films,
+        }
+    }
 }
 
 /// The number of columns read back by [`RawLibraryFilm`].
@@ -1249,11 +1373,44 @@ pub struct Stats {
     /// Seen films by their certification for the selected rating board
     /// ([`Settings::selected_board`]). Films without one use `"Not rated"`.
     pub films_by_certification: BTreeMap<String, usize>,
-    /// Total runtime of every viewing, in minutes (0 when no runtime is
-    /// known).
+    /// Viewings grouped by the logged film's release decade, for example
+    /// `"1990s"`. Viewings without a release year are omitted.
+    pub viewings_by_decade: BTreeMap<String, usize>,
+    /// Total runtime of viewings with known film runtimes, in minutes.
     pub total_runtime_minutes: u64,
-    /// Viewings flagged as a rewatch.
+    /// Viewings whose film has a positive runtime, and so contribute to
+    /// [`Stats::total_runtime_minutes`].
+    pub runtime_known_viewings: usize,
+    /// Viewings whose film has at least one genre, and so contribute to
+    /// [`Stats::viewings_by_genre`].
+    pub viewings_with_genre_data: usize,
+    /// Viewings whose film has a release year, and so contribute to
+    /// [`Stats::viewings_by_decade`].
+    pub viewings_with_release_year: usize,
+    /// Viewings that are not their film's first viewing.
     pub rewatches: usize,
+    /// Distinct films with at least one repeat viewing in the selected range.
+    pub rewatched_films: usize,
+    /// Up to five films with repeat viewings in the selected range, ordered by
+    /// repeat-viewing count descending then title.
+    pub top_rewatched_films: Vec<RewatchedFilm>,
+    /// Rewatch viewings by UTC calendar year, ascending.
+    pub rewatches_by_year: BTreeMap<i32, usize>,
+    /// First viewing instant in the selected range, if any.
+    pub first_viewed_at: Option<DateTime<Utc>>,
+    /// Most recent viewing instant in the selected range, if any.
+    pub last_viewed_at: Option<DateTime<Utc>>,
+}
+
+/// A film and how many repeat viewings it had in a statistics range.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RewatchedFilm {
+    /// Canonical film identifier.
+    pub film_id: FilmId,
+    /// The film's stored title.
+    pub title: String,
+    /// Repeat viewings inside the range.
+    pub repeat_viewings: usize,
 }
 
 /// Viewings in one calendar month across all years.
@@ -1297,6 +1454,8 @@ pub struct RatingCounts {
     pub up: usize,
     /// Viewings rated thumbs down.
     pub down: usize,
+    /// Viewings with no rating.
+    pub unrated: usize,
 }
 
 #[cfg(test)]
@@ -1445,8 +1604,19 @@ mod tests {
         );
 
         let stats = store.stats().unwrap();
-        assert_eq!(stats.ratings, RatingCounts { up: 1, down: 1 });
+        assert_eq!(
+            stats.ratings,
+            RatingCounts {
+                up: 1,
+                down: 1,
+                unrated: 1
+            }
+        );
         assert_eq!(stats.total_runtime_minutes, 320);
+        assert_eq!(stats.runtime_known_viewings, 3);
+        assert_eq!(stats.viewings_with_genre_data, 3);
+        assert_eq!(stats.first_viewed_at, Some(at(2020)));
+        assert_eq!(stats.last_viewed_at, Some(at(2022)));
         assert_eq!(
             stats.viewings_by_month,
             vec![MonthViewings {
@@ -1523,7 +1693,25 @@ mod tests {
         by_year.insert(2022, 1);
         assert_eq!(stats.viewings_by_year, by_year);
         assert_eq!(stats.rewatches, 3);
+        assert_eq!(stats.rewatched_films, 2);
+        assert_eq!(stats.rewatches_by_year.get(&2021), Some(&2));
+        assert_eq!(stats.rewatches_by_year.get(&2022), Some(&1));
         assert!((stats.rewatch_rate() - 0.6).abs() < 1e-9);
+        assert_eq!(
+            stats.top_rewatched_films,
+            vec![
+                super::RewatchedFilm {
+                    film_id: a,
+                    title: "Film A".into(),
+                    repeat_viewings: 2,
+                },
+                super::RewatchedFilm {
+                    film_id: b,
+                    title: "Film B".into(),
+                    repeat_viewings: 1,
+                },
+            ]
+        );
         assert_eq!(
             stats.viewings_by_month,
             vec![MonthViewings {
@@ -1531,6 +1719,79 @@ mod tests {
                 count: 5
             }],
         );
+    }
+
+    #[test]
+    fn stats_range_keeps_rewatch_status_from_full_history() {
+        let store = Store::open_in_memory().unwrap();
+        let a = FilmId::Imdb("tt0000001".into());
+        let b = FilmId::Imdb("tt0000002".into());
+        let at = |y: i32| {
+            NaiveDate::from_ymd_opt(y, 6, 1)
+                .unwrap()
+                .and_hms_opt(12, 0, 0)
+                .unwrap()
+                .and_utc()
+        };
+        let insert = |mut log: WatchLog, year: i32| {
+            log.watched_at = at(year);
+            store.insert(log).unwrap();
+        };
+        insert(test_log(a.clone(), "Film A", Venue::Home), 2020);
+        insert(test_log(a.clone(), "Film A", Venue::Home), 2021);
+        insert(test_log(b.clone(), "Film B", Venue::Home), 2021);
+        insert(test_log(b, "Film B", Venue::Home), 2022);
+
+        let stats = store
+            .stats_in_range(Some(at(2021)), Some(at(2022)))
+            .unwrap();
+        assert_eq!(stats.total_viewings, 2);
+        assert_eq!(stats.distinct_films, 2);
+        assert_eq!(stats.rewatches, 1);
+        assert_eq!(stats.rewatched_films, 1);
+        assert_eq!(
+            stats.top_rewatched_films,
+            vec![super::RewatchedFilm {
+                film_id: a.clone(),
+                title: "Film A".into(),
+                repeat_viewings: 1,
+            }]
+        );
+        assert_eq!(stats.viewings_by_year.get(&2021), Some(&2));
+        assert_eq!(stats.rewatches_by_year.get(&2021), Some(&1));
+        assert_eq!(stats.first_viewed_at, Some(at(2021)));
+        assert_eq!(stats.last_viewed_at, Some(at(2021)));
+
+        let year = store
+            .stats_in_range(Some(at(2020)), Some(at(2021)))
+            .unwrap();
+        assert_eq!(year.total_viewings, 1);
+        assert_eq!(year.rewatches, 0);
+    }
+
+    #[test]
+    fn stats_report_decades_and_metadata_coverage() {
+        let store = Store::open_in_memory().unwrap();
+        let a = FilmId::Imdb("tt0000001".into());
+        let b = FilmId::Imdb("tt0000002".into());
+        let mut film_a = test_film(a.clone(), "Film A", &["Drama"], 100);
+        film_a.release_year = Some(1994);
+        let mut film_b = test_film(b.clone(), "Film B", &[], 0);
+        film_b.release_year = None;
+        store.upsert_film(&film_a).unwrap();
+        store.upsert_film(&film_b).unwrap();
+        store
+            .insert(test_log(a.clone(), "Film A", Venue::Home))
+            .unwrap();
+        store.insert(test_log(a, "Film A", Venue::Home)).unwrap();
+        store.insert(test_log(b, "Film B", Venue::Home)).unwrap();
+
+        let stats = store.stats().unwrap();
+        assert_eq!(stats.viewings_by_decade.get("1990s"), Some(&2));
+        assert_eq!(stats.viewings_with_release_year, 2);
+        assert_eq!(stats.viewings_with_genre_data, 2);
+        assert_eq!(stats.runtime_known_viewings, 2);
+        assert_eq!(stats.total_runtime_minutes, 200);
     }
 
     #[test]

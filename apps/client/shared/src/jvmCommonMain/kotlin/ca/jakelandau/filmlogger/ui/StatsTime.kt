@@ -31,7 +31,7 @@ private val TIME_OF_DAY = listOf(
 /** The log's zone, falling back to the device zone as display does. */
 private fun zoneOf(log: WatchLog) = TimeUtils.zone(log.timezone ?: TimeUtils.systemZone().id)
 
-/** Viewings per weekday, Monday first, empty buckets omitted. */
+/** Viewings per weekday, Monday first, with empty days included. */
 internal fun weekdayCounts(logs: List<WatchLog>): List<Pair<String, Int>> {
     val counts = IntArray(WEEKDAYS.size)
     for (log in logs) {
@@ -39,19 +39,15 @@ internal fun weekdayCounts(logs: List<WatchLog>): List<Pair<String, Int>> {
         // dayOfWeek: Monday = 1, so subtract one for the Monday-first index.
         counts[instant.atZone(zoneOf(log)).dayOfWeek.value - 1] += 1
     }
-    return WEEKDAYS.mapIndexedNotNull { index, label ->
-        if (counts[index] == 0) null else label to counts[index]
-    }
+    return WEEKDAYS.mapIndexed { index, label -> label to counts[index] }
 }
 
-/** Viewings per time-of-day quadrant, midnight first, empty buckets omitted. */
+/** Viewings per time-of-day quadrant, midnight first, with empty quadrants included. */
 internal fun timeOfDayCounts(logs: List<WatchLog>): List<Pair<String, Int>> {
     val counts = IntArray(TIME_OF_DAY.size)
     for (log in logs) {
         val instant = runCatching { Instant.parse(log.watchedAt) }.getOrNull() ?: continue
         counts[instant.atZone(zoneOf(log)).hour / 6] += 1
     }
-    return TIME_OF_DAY.mapIndexedNotNull { index, label ->
-        if (counts[index] == 0) null else label to counts[index]
-    }
+    return TIME_OF_DAY.mapIndexed { index, label -> label to counts[index] }
 }

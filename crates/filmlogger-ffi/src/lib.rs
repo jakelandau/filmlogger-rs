@@ -15,8 +15,8 @@ use std::sync::{Arc, Mutex};
 
 use crate::types::{
     Collection, FilmId, FilmListEntry, FilmMetadata, FilmPage, Format, FormatCatalog, FormatParts,
-    LoggerError, Movie, NewLogDetails, RatingBoard, SearchPage, Settings, Stats, UpdateChannel,
-    Venue, WatchLog,
+    LoggerError, Movie, NewLogDetails, RatingBoard, SearchPage, Settings, Stats, StatsScope,
+    UpdateChannel, Venue, WatchLog,
 };
 use filmlogger_rs::FilmLogger;
 
@@ -183,6 +183,25 @@ impl Logger {
             .lock()
             .expect("logger poisoned")
             .stats()
+            .map_err(LoggerError::from)?;
+        Ok(stats.into())
+    }
+
+    /// Aggregate statistics over one time range.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the logger's internal mutex is poisoned.
+    ///
+    /// # Errors
+    ///
+    /// Returns a database or invalid-range error on failure.
+    pub fn stats_for(&self, scope: StatsScope) -> Result<Stats, LoggerError> {
+        let stats = self
+            .inner
+            .lock()
+            .expect("logger poisoned")
+            .stats_for(scope.into())
             .map_err(LoggerError::from)?;
         Ok(stats.into())
     }

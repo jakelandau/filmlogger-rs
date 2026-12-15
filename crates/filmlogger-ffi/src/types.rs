@@ -370,7 +370,20 @@ pub struct WatchLog {
     pub format_summary: String,
 }
 
-/// Aggregated statistics over all stored watch logs.
+/// The time range a statistics request covers.
+#[derive(uniffi::Enum, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StatsScope {
+    /// Every stored viewing.
+    AllTime,
+    /// The current UTC calendar year.
+    ThisYear,
+    /// The trailing twelve months ending now (UTC).
+    Last12Months,
+    /// One UTC calendar year.
+    Year { year: i32 },
+}
+
+/// Aggregated statistics over stored watch logs in the requested range.
 #[derive(uniffi::Record, Clone, PartialEq, Eq, Debug)]
 pub struct Stats {
     /// Total viewings (every watch log).
@@ -391,17 +404,47 @@ pub struct Stats {
     pub viewings_by_medium: Vec<CountEntry>,
     /// Viewings per presentation flag: `three_d`, `hfr`, or `dbox`.
     pub viewings_by_flag: Vec<CountEntry>,
-    /// Viewings per rating (up and down).
+    /// Viewings per rating (up, down, and unrated).
     pub ratings: RatingCounts,
     /// Viewings per genre name of the logged film, ascending.
     pub viewings_by_genre: Vec<CountEntry>,
     /// Seen films by their certification for the selected rating board;
     /// films without one use `"Not rated"`.
     pub films_by_certification: Vec<CountEntry>,
-    /// Total runtime of every viewing, in minutes (0 when unknown).
+    /// Viewings grouped by the film's release decade, e.g. `"1990s"`.
+    /// Viewings without a release year are omitted.
+    pub viewings_by_decade: Vec<CountEntry>,
+    /// Total runtime of viewings with known film runtimes, in minutes.
     pub total_runtime_minutes: u32,
-    /// Viewings flagged as a rewatch.
+    /// Viewings whose film has a positive runtime.
+    pub runtime_known_viewings: u32,
+    /// Viewings whose film has at least one genre.
+    pub viewings_with_genre_data: u32,
+    /// Viewings whose film has a release year.
+    pub viewings_with_release_year: u32,
+    /// Viewings that are not their film's first viewing.
     pub rewatches: u32,
+    /// Distinct films with at least one repeat viewing in this range.
+    pub rewatched_films: u32,
+    /// Up to five films with repeat viewings in this range.
+    pub top_rewatched_films: Vec<RewatchedFilm>,
+    /// Rewatch viewings by UTC calendar year, ascending.
+    pub rewatches_by_year: Vec<YearCount>,
+    /// First viewing instant in the range (RFC 3339), if any.
+    pub first_viewed_at: Option<String>,
+    /// Most recent viewing instant in the range (RFC 3339), if any.
+    pub last_viewed_at: Option<String>,
+}
+
+/// A film and how many repeat viewings it had in a statistics range.
+#[derive(uniffi::Record, Clone, PartialEq, Eq, Debug)]
+pub struct RewatchedFilm {
+    /// Canonical film identifier.
+    pub film_id: FilmId,
+    /// The film's stored title.
+    pub title: String,
+    /// Repeat viewings inside the range.
+    pub repeat_viewings: u32,
 }
 
 /// Viewings broken down by rating.
@@ -411,6 +454,8 @@ pub struct RatingCounts {
     pub up: u32,
     /// Viewings rated thumbs down.
     pub down: u32,
+    /// Viewings with no rating.
+    pub unrated: u32,
 }
 
 /// Viewings broken down by venue.
@@ -724,6 +769,8 @@ pub enum LoggerError {
     InvalidImport { detail: String },
     /// An export destination was rejected.
     InvalidExport { detail: String },
+    /// A statistics time range could not be resolved.
+    InvalidStatsScope { detail: String },
     /// The film has no TMDB id, so it cannot be refreshed.
     NoTmdbId { film_id: FilmId },
     /// A film id string could not be parsed.
@@ -761,6 +808,9 @@ impl std::fmt::Display for LoggerError {
             }
             Self::InvalidImport { detail } => write!(f, "import rejected: {detail}"),
             Self::InvalidExport { detail } => write!(f, "export rejected: {detail}"),
+            Self::InvalidStatsScope { detail } => {
+                write!(f, "invalid statistics range: {detail}")
+            }
             Self::NoTmdbId { film_id } => write!(f, "film {film_id:?} has no TMDB id"),
             Self::InvalidFilmId { value } => write!(f, "invalid film id: {value}"),
             Self::InvalidStoredLog { id } => write!(f, "stored log {id} is corrupt"),

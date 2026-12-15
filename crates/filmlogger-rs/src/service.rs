@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use chrono::Local;
+use chrono::{DateTime, Datelike, Local, Months, NaiveDate, Utc};
 
 use crate::catalog::{FormatCatalog, format_catalog};
 use crate::domain::{
@@ -21,6 +21,19 @@ use crate::domain::{
 use crate::error::Error;
 use crate::store::{Stats, Store};
 use crate::tmdb::{Movie, SearchPage, TmdbClient};
+
+/// The time range a statistics request covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatsScope {
+    /// Every stored viewing.
+    AllTime,
+    /// The current UTC calendar year.
+    ThisYear,
+    /// The trailing twelve months ending now (UTC).
+    Last12Months,
+    /// One UTC calendar year.
+    Year(i32),
+}
 
 /// The app-level facade over the store, settings, and TMDB client.
 pub struct FilmLogger {
@@ -290,6 +303,37 @@ impl FilmLogger {
         self.store.stats()
     }
 
+    /// Aggregate statistics over one time range. Rewatch classification uses
+    /// each film's full history; all other counts are limited to viewings in
+    /// the range.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidStatsScope`] when a year cannot be represented
+    /// as a UTC calendar range, or store/serialization errors.
+    pub fn stats_for(&self, scope: StatsScope) -> Result<Stats, Error> {
+        let now = Utc::now();
+        match scope {
+            StatsScope::AllTime => self.store.stats(),
+            StatsScope::ThisYear => {
+                let (start, end) = year_bounds(now.year())?;
+                self.store.stats_in_range(Some(start), Some(end))
+            }
+            StatsScope::Last12Months => {
+                let start = now.checked_sub_months(Months::new(12)).ok_or_else(|| {
+                    Error::InvalidStatsScope {
+                        detail: "the trailing twelve-month range is out of bounds".into(),
+                    }
+                })?;
+                self.store.stats_in_range(Some(start), Some(now))
+            }
+            StatsScope::Year(year) => {
+                let (start, end) = year_bounds(year)?;
+                self.store.stats_in_range(Some(start), Some(end))
+            }
+        }
+    }
+
     /// The stored settings (defaults when nothing is stored yet).
     ///
     /// # Errors
@@ -342,6 +386,21 @@ impl FilmLogger {
     pub fn import_from(&mut self, src: impl AsRef<Path>) -> Result<(), Error> {
         self.store.import_from(src)
     }
+}
+
+/// UTC bounds of a calendar year as a half-open interval.
+fn year_bounds(year: i32) -> Result<(DateTime<Utc>, DateTime<Utc>), Error> {
+    let invalid = || Error::InvalidStatsScope {
+        detail: format!("year {year} is not a valid UTC calendar range"),
+    };
+    let next = year.checked_add(1).ok_or_else(invalid)?;
+    let start = NaiveDate::from_ymd_opt(year, 1, 1)
+        .and_then(|date| date.and_hms_opt(0, 0, 0))
+        .ok_or_else(invalid)?;
+    let end = NaiveDate::from_ymd_opt(next, 1, 1)
+        .and_then(|date| date.and_hms_opt(0, 0, 0))
+        .ok_or_else(invalid)?;
+    Ok((start.and_utc(), end.and_utc()))
 }
 
 /// Apply the user-supplied details to a new log.

@@ -40,17 +40,30 @@ class StatsTimeTest {
     )
 
     @Test
-    fun weekdaysBucketInTheLogsZoneMondayFirst() {
+    fun weekdaysBucketInTheLogsZoneMondayFirstWithEmptyDaysIncluded() {
         assertEquals(
-            listOf("Monday" to 2, "Sunday" to 2),
+            listOf(
+                "Monday" to 2,
+                "Tuesday" to 0,
+                "Wednesday" to 0,
+                "Thursday" to 0,
+                "Friday" to 0,
+                "Saturday" to 0,
+                "Sunday" to 2,
+            ),
             weekdayCounts(fixtures),
         )
     }
 
     @Test
-    fun timeOfDayBucketsInTheLogsZoneMidnightFirst() {
+    fun timeOfDayBucketsInTheLogsZoneMidnightFirstWithEmptyQuadrantsIncluded() {
         assertEquals(
-            listOf("06:00–12:00" to 1, "18:00–24:00" to 3),
+            listOf(
+                "00:00–06:00" to 0,
+                "06:00–12:00" to 1,
+                "12:00–18:00" to 0,
+                "18:00–24:00" to 3,
+            ),
             timeOfDayCounts(fixtures),
         )
     }
@@ -58,12 +71,14 @@ class StatsTimeTest {
     @Test
     fun unknownZoneFallsBackToTheDeviceZone() {
         assertEquals(1, weekdayCounts(listOf(log("2026-11-16T02:30:00Z", "Not/AZone"))).sumOf { it.second })
-        assertEquals(1, timeOfDayCounts(listOf(log("2026-11-16T02:30:00Z", null))).size)
+        assertEquals(1, timeOfDayCounts(listOf(log("2026-11-16T02:30:00Z", null))).sumOf { it.second })
     }
 
     @Test
     fun unparseableTimestampsAreSkipped() {
-        assertEquals(emptyList<Pair<String, Int>>(), weekdayCounts(listOf(log("not-a-date"))))
-        assertEquals(emptyList<Pair<String, Int>>(), timeOfDayCounts(listOf(log("not-a-date"))))
+        assertEquals(0, weekdayCounts(listOf(log("not-a-date"))).sumOf { it.second })
+        assertEquals(7, weekdayCounts(listOf(log("not-a-date"))).size)
+        assertEquals(0, timeOfDayCounts(listOf(log("not-a-date"))).sumOf { it.second })
+        assertEquals(4, timeOfDayCounts(listOf(log("not-a-date"))).size)
     }
 }

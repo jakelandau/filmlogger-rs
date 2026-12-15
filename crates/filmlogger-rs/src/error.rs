@@ -141,6 +141,13 @@ pub enum Error {
         detail: String,
     },
 
+    /// A statistics time range could not be resolved.
+    #[error("invalid statistics range: {detail}")]
+    InvalidStatsScope {
+        /// Why the range is invalid.
+        detail: String,
+    },
+
     /// The film has no TMDB id, so it cannot be refreshed.
     #[error("film {film_id:?} has no TMDB id")]
     NoTmdbId {

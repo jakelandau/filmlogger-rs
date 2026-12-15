@@ -90,15 +90,23 @@ it is not a second app-facing API.
    each log's own time zone because the core aggregates the other dimensions in
    UTC. `apps/client/shared/src/jvmCommonMain/.../ui/StatsTime.kt` implements
    Monday-first weekdays, four time-of-day quadrants (`00:00–06:00`,
-   `06:00–12:00`, `12:00–18:00`, `18:00–24:00`), empty buckets omitted, unknown
+   `06:00–12:00`, `12:00–18:00`, `18:00–24:00`) with all seven/four buckets
+   always returned (zero buckets included so patterns stay visible), unknown
    time zone falls back to the device zone, and invalid or missing timestamps
-   are skipped. Change it with `jvmCommonTest/.../StatsTimeTest.kt`. Core month
-   stats are also UTC: `Stats::viewings_by_month` aggregates across all years,
-   January-first `MonthViewings` whose `month` is the display label (for example
-   `June`); clients render the returned order directly. Core
-   `Stats::films_by_certification` counts distinct seen films for
+   are skipped. Change it with `jvmCommonTest/.../StatsTimeTest.kt`; period
+   log filtering and chart-shaping helpers live in `StatsLogic.kt` with
+   `StatsLogicTest.kt`. Core month stats are also UTC: `Stats::viewings_by_month`
+   aggregates across all years, January-first `MonthViewings` whose `month` is
+   the display label (for example `June`); clients render the returned order
+   directly. Core `Stats::films_by_certification` counts distinct seen films for
    `Settings.selected_board`, with `"Not rated"` for films without that board's
-   certification.
+   certification. Scoped stats go through `FilmLogger::stats_for(StatsScope)`
+   (FFI `statsFor`): rewatch classification always uses a film's full history,
+   while other counts and film-level rankings use viewings in the range.
+   `rewatched_films` and `top_rewatched_films` count films with repeat viewings
+   in the range, ranked by repeat-viewing count. The core also owns rating
+   `unrated` counts, runtime/genre/release-year coverage counts, and release
+   decades; the client must not recompute scoped aggregates itself.
 4. Every watch log has a valid format. `WatchLog::validate()` requires a format
    and a matching venue; `Format::validate()` enforces projection/screen/flag
    and home-medium/flag legality (`ProjectionScreenMismatch`, `FlagMismatch`,

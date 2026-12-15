@@ -7,8 +7,9 @@ use crate::types::{
     CountEntry, Dci, Film, FilmId, FilmListEntry, FilmMetadata, FilmPage, FilmStats, Format,
     FormatCatalog, FormatGroup, FormatLegality, FormatOption, FormatParts, Genre,
     HomeFormatLegality, HomeMedium, Imax, LibraryFilm, LoggerError, Movie, MovieSummary,
-    NewLogDetails, Projection, Rating, RatingBoard, RatingCounts, ScreenClass, SearchPage,
-    Settings, Stats, UpdateChannel, Venue, VenueCounts, WatchLog, YearCount,
+    NewLogDetails, Projection, Rating, RatingBoard, RatingCounts, RewatchedFilm, ScreenClass,
+    SearchPage, Settings, Stats, StatsScope, UpdateChannel, Venue, VenueCounts, WatchLog,
+    YearCount,
 };
 use filmlogger_rs as core;
 
@@ -755,32 +756,30 @@ impl From<core::VenueCounts> for VenueCounts {
     }
 }
 
+impl From<StatsScope> for core::StatsScope {
+    fn from(scope: StatsScope) -> Self {
+        match scope {
+            StatsScope::AllTime => Self::AllTime,
+            StatsScope::ThisYear => Self::ThisYear,
+            StatsScope::Last12Months => Self::Last12Months,
+            StatsScope::Year { year } => Self::Year(year),
+        }
+    }
+}
+
 impl From<core::Stats> for Stats {
     fn from(s: core::Stats) -> Self {
         Self {
-            #[allow(clippy::cast_possible_truncation)]
-            total_viewings: s.total_viewings as u32,
-            #[allow(clippy::cast_possible_truncation)]
-            distinct_films: s.distinct_films as u32,
+            total_viewings: u32::try_from(s.total_viewings).unwrap_or(u32::MAX),
+            distinct_films: u32::try_from(s.distinct_films).unwrap_or(u32::MAX),
             viewings_by_venue: s.viewings_by_venue.into(),
-            viewings_by_year: s
-                .viewings_by_year
-                .into_iter()
-                .map(|(year, count)| YearCount {
-                    year,
-                    #[allow(clippy::cast_possible_truncation)]
-                    count: count as u32,
-                })
-                .collect(),
-            #[allow(clippy::cast_possible_truncation)]
-            rewatches: s.rewatches as u32,
+            viewings_by_year: year_counts(s.viewings_by_year),
             viewings_by_month: s
                 .viewings_by_month
                 .into_iter()
                 .map(|month| CountEntry {
                     key: month.month,
-                    #[allow(clippy::cast_possible_truncation)]
-                    count: month.count as u32,
+                    count: u32::try_from(month.count).unwrap_or(u32::MAX),
                 })
                 .collect(),
             viewings_by_projection_family: count_entries(s.viewings_by_projection_family),
@@ -789,8 +788,28 @@ impl From<core::Stats> for Stats {
             ratings: s.ratings.into(),
             viewings_by_genre: count_entries(s.viewings_by_genre),
             films_by_certification: count_entries(s.films_by_certification),
-            #[allow(clippy::cast_possible_truncation)]
+            viewings_by_decade: count_entries(s.viewings_by_decade),
             total_runtime_minutes: u32::try_from(s.total_runtime_minutes).unwrap_or(u32::MAX),
+            runtime_known_viewings: u32::try_from(s.runtime_known_viewings).unwrap_or(u32::MAX),
+            viewings_with_genre_data: u32::try_from(s.viewings_with_genre_data).unwrap_or(u32::MAX),
+            viewings_with_release_year: u32::try_from(s.viewings_with_release_year)
+                .unwrap_or(u32::MAX),
+            rewatches: u32::try_from(s.rewatches).unwrap_or(u32::MAX),
+            rewatched_films: u32::try_from(s.rewatched_films).unwrap_or(u32::MAX),
+            top_rewatched_films: s.top_rewatched_films.into_iter().map(Into::into).collect(),
+            rewatches_by_year: year_counts(s.rewatches_by_year),
+            first_viewed_at: s.first_viewed_at.map(|d| d.to_rfc3339()),
+            last_viewed_at: s.last_viewed_at.map(|d| d.to_rfc3339()),
+        }
+    }
+}
+
+impl From<core::RewatchedFilm> for RewatchedFilm {
+    fn from(f: core::RewatchedFilm) -> Self {
+        Self {
+            film_id: f.film_id.into(),
+            title: f.title,
+            repeat_viewings: u32::try_from(f.repeat_viewings).unwrap_or(u32::MAX),
         }
     }
 }
@@ -798,10 +817,9 @@ impl From<core::Stats> for Stats {
 impl From<core::RatingCounts> for RatingCounts {
     fn from(r: core::RatingCounts) -> Self {
         Self {
-            #[allow(clippy::cast_possible_truncation)]
-            up: r.up as u32,
-            #[allow(clippy::cast_possible_truncation)]
-            down: r.down as u32,
+            up: u32::try_from(r.up).unwrap_or(u32::MAX),
+            down: u32::try_from(r.down).unwrap_or(u32::MAX),
+            unrated: u32::try_from(r.unrated).unwrap_or(u32::MAX),
         }
     }
 }
@@ -811,8 +829,17 @@ fn count_entries(map: std::collections::BTreeMap<String, usize>) -> Vec<CountEnt
     map.into_iter()
         .map(|(key, count)| CountEntry {
             key,
-            #[allow(clippy::cast_possible_truncation)]
-            count: count as u32,
+            count: u32::try_from(count).unwrap_or(u32::MAX),
+        })
+        .collect()
+}
+
+/// Convert a year map into ascending year counts.
+fn year_counts(map: std::collections::BTreeMap<i32, usize>) -> Vec<YearCount> {
+    map.into_iter()
+        .map(|(year, count)| YearCount {
+            year,
+            count: u32::try_from(count).unwrap_or(u32::MAX),
         })
         .collect()
 }
@@ -1141,6 +1168,7 @@ impl From<core::Error> for LoggerError {
             core::Error::InvalidWatchCount { count } => LoggerError::InvalidWatchCount { count },
             core::Error::InvalidImport { detail } => LoggerError::InvalidImport { detail },
             core::Error::InvalidExport { detail } => LoggerError::InvalidExport { detail },
+            core::Error::InvalidStatsScope { detail } => LoggerError::InvalidStatsScope { detail },
             core::Error::NoTmdbId { film_id } => LoggerError::NoTmdbId {
                 film_id: film_id.into(),
             },

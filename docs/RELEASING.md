@@ -103,9 +103,13 @@ openssl pkeyutl -sign -rawin \
    the newest release by semantic version, including prereleases.
 2. Compare the release tag with the compiled `APP_VERSION`; ignore older or
    equal versions. A stable release outranks its prereleases, so a
-   `v0.1.0-beta.1` install upgrades to `v0.1.0` when both exist.
-3. Download `SHA256SUMS` and `SHA256SUMS.sig`; verify the Ed25519 signature with
-   the embedded public key.
+   `v0.1.0-beta.1` install upgrades to `v0.1.0` when both exist. The startup
+   check only looks up the release; when a newer version exists, the app shows
+   an "Update available" dialog with `Download & Install` and `Not now`. The
+   Settings > Check for Updates button opens the same dialog. Nothing is
+   downloaded or installed until the user confirms.
+3. On confirmation, download `SHA256SUMS` and `SHA256SUMS.sig`; verify the
+   Ed25519 signature with the embedded public key.
 4. Select the artifact for the host (Windows x64 MSI, Linux DEB/RPM for the
    running distro family, or Android APK), download it, and verify its SHA-256.
 5. Install:
@@ -121,8 +125,9 @@ openssl pkeyutl -sign -rawin \
      signature.
 
 The update channel is stored in Settings as `update_channel` (`stable` or
-`prerelease`). The startup check is silent. The Settings > Updates button
-reports progress/status.
+`prerelease`). The startup check stays silent when there is no update or the
+network fails, and prompts with the update dialog when one is available. The
+Settings > Updates button reports "up to date" or errors inline.
 
 ## Prereleases
 
@@ -170,6 +175,13 @@ The MSI is unsigned (no Authenticode certificate yet), but the update manifest
 is signed and verified. The `upgradeUuid` in
 `apps/client/desktopApp/build.gradle.kts` keeps upgrades in place; do not change
 it without testing an upgrade over an installed copy.
+
+After `packageMsi`, the `patchMsiLaunchOption` finalizer runs
+`apps/client/desktopApp/scripts/patch-msi.ps1` against the built MSI. It adds
+the "Launch FilmLogger" checkbox to jpackage's ExitDialog (checked by default)
+and a `LaunchFilmLogger` async custom action published on Finish, so a manual
+full-UI install or upgrade can start the app immediately. The in-app updater
+uses `msiexec /passive`, which has no ExitDialog and therefore no checkbox.
 
 ## macOS
 

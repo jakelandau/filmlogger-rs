@@ -158,6 +158,11 @@ example `## [0.1.0] - 2026-11-15`.
   fractional (125% or 150%), where the Direct3D backend softened the whole
   client area; `render-api.txt` or `FILMLOGGER_RENDER_API` can force
   `DIRECT3D` or `SOFTWARE`.
+- The Windows MSI finish page offers a checked-by-default "Launch FilmLogger"
+  checkbox for fresh installs and upgrades.
+- A newer release now shows an "Update available" dialog with Download &
+  Install / Not now (from the startup check and Settings) instead of
+  downloading and launching the installer automatically on launch.
 
 ### Removed
 

@@ -89,7 +89,7 @@ jobs:
           java-version: 21
       - uses: android-actions/setup-android@v4
       - name: Install Android platform for configuration
-        run: sdkmanager --install "platforms;android-37.0" "build-tools;37.0.0"
+        run: sdkmanager --install "platforms;android-37.1" "build-tools;37.0.0"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:

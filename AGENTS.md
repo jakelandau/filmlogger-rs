@@ -14,19 +14,24 @@ cross-platform contracts change.
 | Compose client | `apps/client` | Gradle root; `shared` (KMP), `androidApp`, `desktopApp`; Android application id `ca.jakelandau.filmlogger` |
 | Swift foundations | `apps/swift-client` | Swift package `FilmLoggerKit` over the generated UniFFI `FilmLoggerFFI` bindings; no SwiftUI app target yet |
 
-Workspace facts: resolver 3, Rust edition 2024, MSRV 1.85, license
+Workspace facts: resolver 3, Rust edition 2024, MSRV 1.89, license
 AGPL-3.0-or-later, workspace lints `unsafe_code = "warn"` and
 `clippy::pedantic = "warn"`. The Cargo workspace has two members
 (`crates/filmlogger-rs`, `crates/filmlogger-ffi`), so `cargo test --workspace`
-covers the core and the uniffi cdylib.
+covers the core and the uniffi cdylib. Date/time handling uses **Jiff**
+(`jiff::Timestamp` for UTC instants and `jiff::ZonedDateTime` for local wall
+time); `chrono` is not a dependency.
 
-Client toolchain: Gradle 9.9.1, AGP 9.5.1, Kotlin 2.5.0, Compose Multiplatform
-1.12.2, JDK 21, compileSdk 37, minSdk 26, targetSdk 37, arm64-v8a only,
-uniffi 0.32. `shared` targets Android plus a `desktop` JVM; the UI, uniffi
-bindings, Coil 3, and platform seams live in `jvmCommonMain`, with `actual`s in
-`androidMain` and `desktopMain`. The uniffi bindings are generated from the host
-cdylib into `shared/build/generated/uniffi` (gitignored). Coil is pinned to
-3.6.3 because 3.7.0 requires the Compose 1.13 line.
+Client toolchain: Gradle 9.9.4, AGP 9.5.3, Kotlin 2.5.0, Compose Multiplatform
+1.13.0, JDK 21, compileSdk 37.1, minSdk 26, targetSdk 37, arm64-v8a only,
+uniffi 0.33, JNA 5.19.1. `shared` targets Android plus a `desktop` JVM; the UI,
+uniffi bindings, Coil 3, and platform seams live in `jvmCommonMain`, with
+`actual`s in `androidMain` and `desktopMain`. The uniffi bindings are generated
+from the host cdylib into `shared/build/generated/uniffi` (gitignored). Compose
+Multiplatform 1.13.0 and Coil 3.7.0 move together: Coil 3.7 requires the Compose
+1.13 dependency line. Material Icons Extended remains the legacy 1.7.3 artifact
+resolved by the Compose plugin; migrate to Material Symbols or bundled vectors
+if a future Compose upgrade drops it.
 
 Swift foundations: `apps/swift-client` is a platform-neutral Swift package used
 to keep the Rust/UniFFI surface Apple-compatible before a SwiftUI client exists.
@@ -52,22 +57,28 @@ Release runbook: `docs/RELEASING.md`.
 Core library (`crates/filmlogger-rs/src`):
 
 - `domain.rs` — IDs, formats, legality, validation, serde.
-- `catalog.rs` — `format_catalog()`, shared by both clients.
+- `catalog.rs` — `format_catalog()`, shared by the Compose client, the Swift
+  foundations, and the future SwiftUI client through the FFI.
 - `store.rs` — schema/migrations, derived projections, stats, import/export.
 - `service.rs` — `FilmLogger` facade.
 - `tmdb.rs` — blocking TMDB client.
 - `error.rs` — `thiserror` variants.
 
 FFI bridge (`crates/filmlogger-ffi/src`): `{lib,types,convert}.rs` hold the
-uniffi surface, DTOs, and conversions. The generated Kotlin bindings are build
-output consumed by `shared`.
+uniffi surface, DTOs, and conversions. Generated Kotlin bindings land in
+`apps/client/shared/build/generated/uniffi/` and are consumed by `shared`;
+generated Swift bindings land in `apps/swift-client/Sources/FilmLoggerFFI/`
+and `apps/swift-client/Sources/filmlogger_rs_ffiFFI/include/` (all gitignored
+build output). Both clients call the `FilmLogger` facade through UniFFI;
+`Store` is public mainly for tests and tools, not a second app-facing API.
 
 Compose client:
 - `shared/src/jvmCommonMain/kotlin/ca/jakelandau/filmlogger/ui/` — `MainScreen`,
   one file per screen (Logs, Films, film page, Add, Edit, Stats, Settings),
   format picker/cards, cert resolvers, `TimeUtils`, `StatsTime`, `LogFilters`,
   `FilmSections`, `GitHubUpdater`, and the responsive shell.
-- `shared/src/jvmCommonMain/App.kt` — Material theme, Coil singleton, `MainScreen`.
+- `shared/src/jvmCommonMain/kotlin/ca/jakelandau/filmlogger/App.kt` — Material
+  theme, Coil singleton, `MainScreen`.
 - Responsive layout: below 600 dp (`CompactWidth`) the shell uses the bottom
   navigation and the Logs and Films lists stay single-column; at 600 dp and
   wider it uses the navigation rail and those lists lay out two cards per row
@@ -78,7 +89,9 @@ Compose client:
   `rememberDatabaseFilePicker`, `updateInstaller`, and `assetUrl`; actuals live
   in `androidMain`/`desktopMain`.
 - `shared/src/jvmCommonMain/resources/assets/` — cert icons, flags, not-rated
-  placeholder, and TMDB logo, extracted through `assetUrl`.
+  placeholder, and TMDB logo, extracted through `assetUrl`. The per-file asset
+  provenance manifest is
+  `shared/src/jvmCommonMain/resources/assets/cert-icons/ATTRIBUTION.md`.
 - `androidApp` — `MainActivity`, manifest, launcher resources, signing config.
 - `desktopApp` — JVM entry point, jpackage app-image/MSI/DEB/RPM config,
   `icons/filmlogger.ico`, and the Linux/window icon PNGs under
@@ -86,6 +99,18 @@ Compose client:
   `packageMsi` and adds the "Launch FilmLogger" checkbox to the MSI exit
   dialog); `Main.kt` also writes the desktop rendering diagnostics and applies
   the optional Skiko renderer override.
+
+Swift foundations (`apps/swift-client`):
+- `Sources/FilmLoggerKit/FilmLoggerClient.swift` — serial-queue wrapper around
+  the blocking `Logger` facade; future SwiftUI code must go through this
+  boundary rather than calling generated `Logger` methods on the main actor.
+- `Sources/FilmLoggerKit/FormatCatalog+Home.swift` — catalog grouping and
+  format-badge helpers over the generated FFI types.
+- Generated `FilmLoggerFFI` and `filmlogger_rs_ffiFFI` targets under
+  `Sources/` (gitignored build output).
+- `scripts/generate-bindings.sh` (UniFFI `-l swift`), `scripts/test.sh` (macOS
+  `swift test` linked against the host debug dylib), and XCTest coverage in
+  `Tests/FilmLoggerKitTests/`.
 
 Apps call the `FilmLogger` facade. `Store` is public mainly for tests and tools;
 it is not a second app-facing API.
@@ -132,13 +157,16 @@ it is not a second app-facing API.
    `film_id_from_key` / `film_key_of` (Kotlin `filmIdFromKey` / `filmKeyOf`) so
    the client never parses or formats the key itself. Never use a raw TMDB id as
    the canonical key when an IMDB id exists.
-6. Time: `watched_at` is stored in UTC. Constructors take device-local wall time
-   (`DateTime<Local>`) and convert; `NewLogDetails.watched_at` is UTC;
-   `timezone` stores the IANA zone the time was entered in. Display and input
-   conversion live in `.../ui/TimeUtils.kt` and use the log zone with device
-   fallback; the compact log stamp appends the stored zone id only when it
-   differs from the device zone. Keep `TimeUtilsTest.kt` in step. Core
-   year/month stats are UTC; weekday/hour are zone-aware in the client.
+6. Time: `watched_at` is a UTC instant (`jiff::Timestamp`); constructors take
+   device-local wall time (`jiff::ZonedDateTime`) and convert with `.timestamp()`.
+   `NewLogDetails.watched_at` and FFI timestamp strings are RFC 3339 UTC;
+   `timezone` stores the IANA zone the time was entered in. Stored JSON keeps
+   the chrono-era RFC 3339 string shape, with a literal legacy-fixture test.
+   Display and input conversion live in `.../ui/TimeUtils.kt` and use the log
+   zone with device fallback; the compact log stamp appends the stored zone id
+   only when it differs from the device zone. Keep `TimeUtilsTest.kt` in step.
+   Core year/month stats are UTC; weekday and the four time-of-day quadrants
+   are zone-aware in the client via `StatsTime.kt`.
 7. Store-derived fields: `rewatch` (true when the viewing is not the film's
    first by `watched_at`, then row id), `watch_count` (all viewings including
    this one), and `format_summary` are maintained by `Store::insert`,
@@ -185,12 +213,16 @@ it is not a second app-facing API.
 13. Generated bindings are build output, not source:
     `apps/client/shared/build/generated/uniffi/` is gitignored and produced by
     the `generateUniffiBindings` Gradle task (host debug cdylib plus the
-    `bindgen` example). Never hand-edit or commit generated bindings; regenerate
-    after any FFI surface change. A new FFI method must be exported in `lib.rs`
-    and imported from `uniffi.filmlogger_rs_ffi` in Kotlin. Kotlin imports
-    reference the `filmlogger_rs_ffi` native library name, so the crate's
-    `[lib] name` and the `--crate` argument in the client build must stay in
-    step.
+    `bindgen` example). Swift bindings under
+    `apps/swift-client/Sources/FilmLoggerFFI/*.swift` and
+    `Sources/filmlogger_rs_ffiFFI/include/*.h` are likewise gitignored and
+    produced by `apps/swift-client/scripts/generate-bindings.sh`. Never
+    hand-edit or commit generated bindings; an FFI surface change regenerates
+    and tests both Kotlin and Swift bindings. A new FFI method must be exported
+    in `lib.rs` and imported from `uniffi.filmlogger_rs_ffi` in Kotlin. Kotlin
+    imports reference the `filmlogger_rs_ffi` native library name, so the
+    crate's `[lib] name` and the `--crate` argument in the client build must
+    stay in step.
 14. Rating boards: `RATING_BOARDS` / `rating_boards()` in `domain.rs` is the
     shared list; `Settings.selected_board` stores a region code (default `US`),
     and legacy `mpa` / `bbfc` / `fsk` keys normalize through
@@ -202,8 +234,15 @@ it is not a second app-facing API.
     with no certification for the selected board renders the generated
     `cert-icons/not_rated.svg` placeholder (dashed NR, announced as "Not
     rated"); it is not board artwork and has no map entry.
-15. License: AGPL-3.0-or-later. New dependencies must be AGPL-compatible and
-    recorded in `THIRD_PARTY.md`.
+15. License and credits: AGPL-3.0-or-later. `THIRD_PARTY.md` is the dependency,
+    shipped-runtime, bundled-asset, and build-tool inventory; it records direct
+    dependencies plus materially shipped transitive/runtime components, with
+    build-only tools in a separate section. Every dependency, version, or
+    shipped-component change updates `THIRD_PARTY.md` and the Settings credits
+    in `.../ui/Credits.kt` together. New dependencies must be AGPL-compatible,
+    and `Cargo.lock` pins Rust transitive crates while the Gradle version
+    catalog pins direct client library/plugin versions (there is no Gradle
+    dependency locking/verification).
 16. TMDB transport failures are sanitized: `Error::Http` carries only an
     `HttpFailure` class, never the `reqwest::Error` (its display includes the
     request URL and a v3 `api_key`). Clients render `Throwable.userMessage`, not
@@ -230,6 +269,28 @@ it is not a second app-facing API.
     so the black reel stays visible on dark panels. Both are wired through
     `iconFile` and the runtime `Window(icon = …)`. Android keeps its adaptive
     icon with the white background layer.
+20. Apple/Swift compatibility gate: keep the macOS Rust CI row permanently even
+    though no Apple client ships yet. It runs host Rust tests, `cargo check -p
+    filmlogger-rs-ffi` for `aarch64-apple-ios` and `aarch64-apple-ios-sim`, and
+    the Swift package smoke test.
+21. `apps/swift-client` is foundations only; there is no SwiftUI app target
+    yet. Future SwiftUI work must follow the same content and computed-value
+    parity contract as desktop and Android.
+22. Swift blocking boundary: blocking facade calls run off the main actor and
+    cooperative pool via the package's private serial `DispatchQueue`. Do not
+    call generated `Logger` directly from UI or main-actor code.
+23. Windows ARM64: no Windows ARM64 artifact is shipped. Packaging is blocked
+    on native ARM64 MSI support in JDK `jpackage`/WiX (JDK-8361207/PR 26093).
+    Do not add a release asset or update path until that is resolved and
+    tested.
+24. Asset provenance: record the Wikimedia Commons source page, author, and
+    license for every rating symbol or flag added under
+    `apps/client/shared/src/jvmCommonMain/resources/assets/cert-icons/` in its
+    `ATTRIBUTION.md` manifest; `AssetAttributionTest` checks every SVG is
+    represented. `cert-icons/not_rated.svg` is project-authored AGPL artwork,
+    not Wikimedia, and the TMDB logo keeps its attribution in `Credits.kt`
+    (`TMDB_ATTRIBUTION`). The manifest records the per-file Wikimedia metadata
+    gap that still needs verification.
 
 ## Commands and verification
 
@@ -421,10 +482,10 @@ step. Pushing the tag is the whole action, so get the commit right first.
    required: `on.push.tags: ["v*"]` means an unprefixed tag runs nothing.
 
    ```sh
-   git tag v0.1.0-beta.3
-   git push origin v0.1.0-beta.3
+   git tag v0.1.0-beta.N   # N is the next unused suffix
+   git push origin v0.1.0-beta.N
    gh run list --workflow release.yml -L 1   # then: gh run watch <run-id>
-   gh release view v0.1.0-beta.3 --json isPrerelease,assets
+   gh release view v0.1.0-beta.N --json isPrerelease,assets
    ```
 3. A failed run consumes its tag. Tag the next suffix instead of force-moving or
    deleting it, and never flip a published release's prerelease flag.

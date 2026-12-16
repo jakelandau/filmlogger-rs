@@ -9,6 +9,7 @@ persisted in a single-file SQLite database shared by every client.
 | 1 | Core library (Rust) | `crates/filmlogger-rs` | Stable |
 | 2 | Core FFI bridge (uniffi) | `crates/filmlogger-ffi` | Stable |
 | 3 | Compose Multiplatform client (Android + Windows/Linux desktop) | `apps/client` | Stable |
+| 4 | Swift foundations (`FilmLoggerKit`, no SwiftUI app yet) | `apps/swift-client` | Foundations / CI smoke-tested on macOS |
 
 The core library (`filmlogger-rs`) records each film you watch — **when**
 (device-local wall time translated to UTC via the device's current timezone),

@@ -86,8 +86,9 @@ example `## [0.1.0] - 2026-11-15`.
   grouped in the picker under Disc, Tape, and Digital & broadcast.
 - Home cards on the Logs tab and film History now show a category badge (Disc,
   Tape, Digital, Broadcast, or Telecine) instead of a generic Home badge.
-- Stats groups Home media under the same Disc / Tape / Digital & broadcast
-  sections with group totals and per-medium shares of home viewings.
+- Stats shows Home formats (Disc, Tape, Digital & broadcast, plus Other for
+  legacy custom media) as category bars mirroring Theatre formats, with exact
+  Home media grouped beneath by category and share of home viewings.
 
 ### Changed
 
@@ -185,6 +186,12 @@ example `## [0.1.0] - 2026-11-15`.
   and time-of-day buckets stay visible including empty ones, and wide layouts
   use two columns with four KPI tiles. Empty periods offer a clear next step
   instead of zero-filled cards.
+- Stats uses colour consistently across categories: venue splits, theatre and
+  home format groups, home-media details, ratings, flags, charts, ranked rows,
+  and charts each have distinct swatches while keeping text labels and counts.
+- On Windows the built-in update helper relaunches FilmLogger through Explorer
+  after a successful MSI replacement, so the updated app opens at the user's
+  normal integrity level.
 
 ### Removed
 

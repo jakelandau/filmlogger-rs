@@ -54,6 +54,61 @@ import uniffi.filmlogger_rs_ffi.Stats
 import uniffi.filmlogger_rs_ffi.WatchLog
 
 /**
+ * Stats colours. Category colours match the log-card badges where they exist;
+ * every coloured bar or segment is still paired with a text label and count.
+ */
+private object StatsColors {
+    val blue = Color(0xFF8FC4E8)
+    val green = Color(0xFF8FE3C0)
+    val orange = Color(0xFFFFB27A)
+    val pink = Color(0xFFD489A4)
+    val lavender = Color(0xFFB8C0FF)
+    val rose = Color(0xFFF4A6B8)
+    val cyan = Color(0xFF7FD7E8)
+    val gold = Color(0xFFF2D48A)
+    val violet = Color(0xFFD9B8FF)
+    val neutral = Color(0xFFA7AAB0)
+    val red = Color(0xFFE5484D)
+    val unrated = Color(0xFF848A93)
+
+    private val palette = listOf(pink, blue, green, orange, lavender, cyan, rose, gold, violet)
+
+    val theatre = blue
+    val home = green
+    val firstViewing = blue
+    val repeatViewing = pink
+    val month = blue
+    val weekday = green
+    val timeOfDay = orange
+
+    val dci = green
+    val imax = blue
+    val film = orange
+    val disc = lavender
+    val tape = rose
+    val digitalBroadcast = cyan
+    val other = neutral
+
+    val liked = green
+    val disliked = red
+
+    val flagColors = mapOf(
+        "three_d" to blue,
+        "hfr" to green,
+        "dbox" to orange,
+    )
+
+    fun categorical(index: Int): Color = palette[index % palette.size]
+
+    fun homeGroup(key: String): Color = when (key) {
+        "disc" -> disc
+        "tape" -> tape
+        "digital_broadcast" -> digitalBroadcast
+        else -> other
+    }
+}
+
+/**
  * The Stats tab. Counts, percentages, coverage, and period semantics come
  * from the Rust core; weekday and time-of-day buckets stay client-side in each
  * viewing's own zone, using the logs inside the selected period.
@@ -452,8 +507,6 @@ private fun WhenCard(
     val months = remember(stats) { monthColumns(stats) }
     val weekdays = remember(scopedLogs) { weekdayColumns(scopedLogs) }
     val times = remember(scopedLogs) { timeOfDayColumns(scopedLogs) }
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.tertiary
 
     StatsCard("When you watch") {
         var firstGroup = true
@@ -461,7 +514,10 @@ private fun WhenCard(
             GroupTitle("By year", "First and repeat viewings")
             Spacer(Modifier.height(6.dp))
             ChartLegend(
-                listOf("First viewings" to primary, "Repeat viewings" to secondary),
+                listOf(
+                    "First viewings" to StatsColors.firstViewing,
+                    "Repeat viewings" to StatsColors.repeatViewing,
+                ),
             )
             Spacer(Modifier.height(8.dp))
             ColumnChart(years, stacked = true)
@@ -478,7 +534,7 @@ private fun WhenCard(
             }
             GroupTitle(monthTitle)
             Spacer(Modifier.height(8.dp))
-            ColumnChart(months)
+            ColumnChart(months, color = StatsColors.month)
             firstGroup = false
         }
         val hasWeekdays = weekdays.any { it.total > 0 }
@@ -493,22 +549,22 @@ private fun WhenCard(
                     Column(Modifier.weight(1f)) {
                         GroupTitle("Weekday")
                         Spacer(Modifier.height(8.dp))
-                        ColumnChart(weekdays)
+                        ColumnChart(weekdays, color = StatsColors.weekday)
                     }
                     Column(Modifier.weight(1f)) {
                         GroupTitle("Time of day")
                         Spacer(Modifier.height(8.dp))
-                        ColumnChart(times)
+                        ColumnChart(times, color = StatsColors.timeOfDay)
                     }
                 }
             } else {
                 GroupTitle("Weekday")
                 Spacer(Modifier.height(8.dp))
-                ColumnChart(weekdays)
+                ColumnChart(weekdays, color = StatsColors.weekday)
                 Spacer(Modifier.height(16.dp))
                 GroupTitle("Time of day")
                 Spacer(Modifier.height(8.dp))
-                ColumnChart(times)
+                ColumnChart(times, color = StatsColors.timeOfDay)
             }
             Spacer(Modifier.height(8.dp))
             Text(
@@ -524,11 +580,12 @@ private fun WhenCard(
 private fun ColumnChart(
     columns: List<StatsChartColumn>,
     stacked: Boolean = false,
+    color: Color = StatsColors.blue,
 ) {
     if (columns.isEmpty()) return
     val max = columns.maxOf { it.total }
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.tertiary
+    val firstColor = if (stacked) StatsColors.firstViewing else color
+    val repeatColor = StatsColors.repeatViewing
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val scrollable = columns.size > 12
     val spacing = if (columns.size > 7) 2.dp else 4.dp
@@ -582,7 +639,7 @@ private fun ColumnChart(
                                         Modifier
                                             .fillMaxWidth()
                                             .weight(repeat.toFloat())
-                                            .background(secondary),
+                                            .background(repeatColor),
                                     )
                                 }
                                 if (first > 0) {
@@ -590,11 +647,11 @@ private fun ColumnChart(
                                         Modifier
                                             .fillMaxWidth()
                                             .weight(first.toFloat())
-                                            .background(primary),
+                                            .background(firstColor),
                                     )
                                 }
                             } else {
-                                Box(Modifier.fillMaxSize().background(primary))
+                                Box(Modifier.fillMaxSize().background(firstColor))
                             }
                         }
                     }
@@ -734,14 +791,20 @@ private fun BarRow(
 }
 
 @Composable
-private fun ShareBarRows(entries: List<Pair<String, Int>>, total: Int) {
+private fun ShareBarRows(
+    entries: List<Pair<String, Int>>,
+    total: Int,
+    colorFor: (Int, String) -> Color = { _, _ -> StatsColors.categorical(0) },
+) {
     val max = entries.maxOfOrNull { it.second } ?: 0
     Column {
-        for ((label, count) in entries) {
+        for ((index, entry) in entries.withIndex()) {
+            val (label, count) = entry
             BarRow(
                 label = label,
                 value = shareLabel(count, total),
                 fraction = if (max == 0) 0f else count.toFloat() / max.toFloat(),
+                color = colorFor(index, label),
             )
         }
     }
@@ -763,18 +826,29 @@ private fun HowCard(stats: Stats, catalog: FormatCatalog) {
         groupLabels = groupLabels,
         groupTotals = stats.viewingsByHomeGroup.associate { it.key to it.count.toInt() },
         mediumLabels = mediumLabels,
+    ).sortedWith(
+        compareByDescending<HomeFormatGroupRow> { it.total }
+            .thenBy { it.label.lowercase() }
+            .thenBy { it.label },
     )
     val flags = sortedCounts(stats.viewingsByFlag) { flagLabels[it] ?: it }
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.tertiary
+    val theatreColors = mapOf(
+        familyLabel("dci") to StatsColors.dci,
+        familyLabel("imax") to StatsColors.imax,
+        familyLabel("film") to StatsColors.film,
+    )
+    val homeGroupColors = homeGroups.associate { it.label to StatsColors.homeGroup(it.key) }
+    val flagColors = catalog.flagLabels.associate {
+        it.label to (StatsColors.flagColors[it.key] ?: StatsColors.other)
+    }
 
     StatsCard("How you watch") {
         GroupTitle("Venue")
         Spacer(Modifier.height(8.dp))
         SplitBar(
             segments = listOf(
-                SplitSegment("Theatre", theatre, primary),
-                SplitSegment("Home", home, secondary),
+                SplitSegment("Theatre", theatre, StatsColors.theatre),
+                SplitSegment("Home", home, StatsColors.home),
             ),
             total = total,
         )
@@ -782,32 +856,30 @@ private fun HowCard(stats: Stats, catalog: FormatCatalog) {
         if (theatre > 0 && theatreFormats.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
             GroupTitle("Theatre formats", "$theatre theatre viewings")
-            ShareBarRows(theatreFormats, theatre)
+            ShareBarRows(theatreFormats, theatre) { _, label ->
+                theatreColors[label] ?: StatsColors.other
+            }
         }
         if (home > 0 && homeGroups.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
-            GroupTitle("Home media", "$home home viewings")
+            GroupTitle("Home formats", "$home home viewings")
+            ShareBarRows(homeGroups.map { it.label to it.total }, home) { _, label ->
+                homeGroupColors[label] ?: StatsColors.other
+            }
+
+            Spacer(Modifier.height(16.dp))
+            GroupTitle("Home media", "Exact format · share of home viewings")
             for (group in homeGroups) {
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        group.label,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Text(
-                        shareLabel(group.total, home),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (group.entries.isNotEmpty()) {
-                    Spacer(Modifier.height(2.dp))
-                    ShareBarRows(group.entries, home)
-                }
+                if (group.entries.isEmpty()) continue
+                val groupColor = StatsColors.homeGroup(group.key)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    group.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = groupColor,
+                )
+                Spacer(Modifier.height(2.dp))
+                ShareBarRows(group.entries, home) { _, _ -> groupColor }
             }
         }
         if (flags.isNotEmpty()) {
@@ -816,7 +888,9 @@ private fun HowCard(stats: Stats, catalog: FormatCatalog) {
                 "Special formats",
                 "Share of all viewings; one viewing can have more than one.",
             )
-            ShareBarRows(flags, total)
+            ShareBarRows(flags, total) { _, label ->
+                flagColors[label] ?: StatsColors.other
+            }
         }
     }
 }
@@ -828,9 +902,9 @@ private fun WhatCard(stats: Stats, selectedBoard: String, boardName: String) {
     val down = stats.ratings.down.toInt()
     val unrated = stats.ratings.unrated.toInt()
     val rated = up + down
-    val liked = MaterialTheme.colorScheme.primary
-    val disliked = MaterialTheme.colorScheme.error
-    val unmarked = MaterialTheme.colorScheme.outline
+    val liked = StatsColors.liked
+    val disliked = StatsColors.disliked
+    val unmarked = StatsColors.unrated
 
     StatsCard("What you watch") {
         GroupTitle(
@@ -867,7 +941,7 @@ private fun WhatCard(stats: Stats, selectedBoard: String, boardName: String) {
         )
         if (genres.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
-            ShareBarRows(genres, total)
+            ShareBarRows(genres, total) { index, _ -> StatsColors.categorical(index) }
         }
 
         val certifications = sortedCounts(stats.filmsByCertification, notRatedLast = true)
@@ -880,7 +954,9 @@ private fun WhatCard(stats: Stats, selectedBoard: String, boardName: String) {
         )
         if (certifications.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
-            ShareBarRows(certifications, films)
+            ShareBarRows(certifications, films) { index, label ->
+                if (label == "Not rated") StatsColors.unrated else StatsColors.categorical(index)
+            }
         }
     }
 }
@@ -905,7 +981,9 @@ private fun MoreCard(stats: Stats) {
                 },
             )
             Spacer(Modifier.height(4.dp))
-            ShareBarRows(decades.map { it.key to it.count.toInt() }, decadeKnown)
+            ShareBarRows(decades.map { it.key to it.count.toInt() }, decadeKnown) { index, _ ->
+                StatsColors.categorical(index)
+            }
         }
         if (topRewatched.isNotEmpty()) {
             if (decades.isNotEmpty()) Spacer(Modifier.height(16.dp))
@@ -915,7 +993,7 @@ private fun MoreCard(stats: Stats) {
             )
             val max = topRewatched.maxOf { it.repeatViewings.toInt() }
             Column {
-                for (film in topRewatched) {
+                for ((index, film) in topRewatched.withIndex()) {
                     val repeatViewings = film.repeatViewings.toInt()
                     BarRow(
                         label = film.title,
@@ -925,6 +1003,7 @@ private fun MoreCard(stats: Stats) {
                             "$repeatViewings repeat viewings"
                         },
                         fraction = if (max == 0) 0f else repeatViewings.toFloat() / max.toFloat(),
+                        color = StatsColors.categorical(index),
                     )
                 }
             }

@@ -116,9 +116,11 @@ openssl pkeyutl -sign -rawin \
    - Windows: launch one elevated helper that waits for the app to exit,
      uninstalls the installed MSI product, then runs the new MSI with
      `msiexec /i <file> /passive /norestart` (both runs append to
-     `<cache>/updates/update.log`). Prereleases share the MSI ProductVersion,
-     so every prerelease MSI carries the same ProductCode; a plain `/i` would
-     be a same-product maintenance no-op.
+     `<cache>/updates/update.log`). After a successful install the helper
+     launches the installed executable through `explorer.exe`, so the new app
+     opens at the signed-in user's normal integrity level. Prereleases share
+     the MSI ProductVersion, so every prerelease MSI carries the same
+     ProductCode; a plain `/i` would be a same-product maintenance no-op.
    - Linux: hand the verified package to `xdg-open`; the app never invokes
      `sudo`/`pkexec`.
    - Android: open the system APK installer; Android verifies the APK

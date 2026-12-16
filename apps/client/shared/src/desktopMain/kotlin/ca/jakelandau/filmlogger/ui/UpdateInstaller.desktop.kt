@@ -101,7 +101,10 @@ private fun installWindowsMsi(artifact: File): InstallOutcome {
  *
  * The script waits for the client to exit (so the install directory is
  * unlocked), removes the [productCodes] MSI products, then runs [artifact].
- * Both `msiexec` runs append to `update.log` beside the downloaded MSI.
+ * After a successful install it finds the installed executable through the
+ * uninstall registry and relaunches it through Explorer, so the new app runs
+ * at the signed-in user's normal integrity level rather than elevated with
+ * this helper. Both `msiexec` runs append to `update.log` beside the MSI.
  */
 internal fun windowsUpdateScript(artifact: File, productCodes: List<String>): String {
     val log = File(artifact.parentFile, "update.log").absolutePath
@@ -121,6 +124,26 @@ internal fun windowsUpdateScript(artifact: File, productCodes: List<String>): St
             add("msiexec /x $code /passive /norestart /l*v+ \"$log\"")
         }
         add("msiexec /i \"${artifact.absolutePath}\" /passive /norestart /l*v+ \"$log\"")
+        add("if errorlevel 1 goto done")
+        add("rem Find the newly installed app; the user may have chosen a custom directory.")
+        add("set \"app=\"")
+        add(
+            "for %%R in (\"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\" " +
+                "\"HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\" " +
+                "\"HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\") do (",
+        )
+        add(
+            "  for /f \"tokens=1,2,*\" %%A in ('reg query \"%%~R\" /s /f \"FilmLogger\" /d " +
+                "2^>nul ^| findstr /i \"InstallLocation\"') do (",
+        )
+        add(
+            "    if /i \"%%A\"==\"InstallLocation\" if exist \"%%C\\FilmLogger.exe\" " +
+                "set \"app=%%C\\FilmLogger.exe\"",
+        )
+        add("  )")
+        add(")")
+        add("if defined app start \"\" explorer.exe \"%app%\"")
+        add(":done")
     }
     return lines.joinToString("\r\n", postfix = "\r\n")
 }

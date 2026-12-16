@@ -366,8 +366,11 @@ the installed MSI product, and runs the new MSI; Linux hands the DEB/RPM to
 uninstall-first step is required because jpackage derives the MSI ProductCode
 from the app version and prereleases share the stable version: without it, a
 newer prerelease MSI is the same product/version and `msiexec /i` is a
-maintenance no-op. The helper appends both runs to `update.log` beside the
-downloaded MSI in the cache directory. `Settings.update_channel` selects
+maintenance no-op. After a successful install the helper finds the installed
+executable through the uninstall registry and relaunches it through
+`explorer.exe`, so the new app runs at the user's normal integrity level rather
+than elevated with the helper. The helper appends both `msiexec` runs to
+`update.log` beside the downloaded MSI in the cache directory. `Settings.update_channel` selects
 `stable` (the default) or `prerelease`: stable uses `/releases/latest`, while
 prerelease reads the releases list and picks the highest semantic version.
 Publish prerelease tags with the GitHub prerelease flag so stable clients never

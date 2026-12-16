@@ -35,6 +35,22 @@ class UpdateInstallerDesktopTest {
     }
 
     @Test
+    fun scriptRelaunchesThroughExplorerOnlyAfterASuccessfulInstall() {
+        val script = windowsUpdateScript(msi, listOf(product))
+        val lines = script.split("\r\n").filter { it.isNotEmpty() }
+        val install = lines.indexOfFirst { it.startsWith("msiexec /i") }
+        val successCheck = lines.indexOfFirst { it == "if errorlevel 1 goto done" }
+        val relaunch = lines.indexOfFirst { it == "if defined app start \"\" explorer.exe \"%app%\"" }
+
+        assertTrue(install >= 0)
+        assertTrue(successCheck > install)
+        assertTrue(relaunch > successCheck)
+        assertTrue(script.contains("InstallLocation"))
+        assertTrue(script.contains("reg query"))
+        assertTrue(lines.contains(":done"))
+    }
+
+    @Test
     fun scriptInstallsDirectlyWhenNoProductIsRegistered() {
         val script = windowsUpdateScript(msi, emptyList())
         assertFalse(script.contains("msiexec /x"))

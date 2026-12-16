@@ -86,6 +86,10 @@ example `## [0.1.0] - 2026-11-15`.
   grouped in the picker under Disc, Tape, and Digital & broadcast.
 - Home cards on the Logs tab and film History now show a category badge (Disc,
   Tape, Digital, Broadcast, or Telecine) instead of a generic Home badge.
+- Preemptive Swift foundations in `apps/swift-client`: a `FilmLoggerKit` package
+  wrapping the UniFFI facade on a serial background queue, home-format catalog
+  grouping/badge helpers, XCTest smoke coverage, and a macOS CI gate that checks
+  iOS Rust targets and generates/compiles Swift bindings.
 - Stats shows Home formats (Disc, Tape, Digital & broadcast, plus Other for
   legacy custom media) as category bars mirroring Theatre formats, with exact
   Home media grouped beneath by category and share of home viewings.
@@ -192,6 +196,10 @@ example `## [0.1.0] - 2026-11-15`.
 - On Windows the built-in update helper relaunches FilmLogger through Explorer
   after a successful MSI replacement, so the updated app opens at the user's
   normal integrity level.
+- CI keeps macOS Rust tests as an Apple-compatibility gate, adds iOS target
+  checks and the Swift smoke test, cancels stale PR runs, runs desktop tests on
+  Windows/Linux x64 only, and drops redundant Rust platform rows and the empty
+  Android unit-test task.
 
 ### Removed
 

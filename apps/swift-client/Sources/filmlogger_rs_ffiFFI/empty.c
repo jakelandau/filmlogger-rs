@@ -1,0 +1,1 @@
+/* SwiftPM requires a C source file for the generated UniFFI header target. */

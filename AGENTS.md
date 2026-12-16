@@ -10,8 +10,9 @@ cross-platform contracts change.
 | Product | Location | Identifiers |
 |---|---|---|
 | Core library | `crates/filmlogger-rs` | Rust package `filmlogger-rs`, lib `filmlogger_rs` |
-| Core FFI bridge | `crates/filmlogger-ffi` | Rust package `filmlogger-rs-ffi`, lib `filmlogger_rs_ffi`; uniffi surface shared by Android and desktop |
+| Core FFI bridge | `crates/filmlogger-ffi` | Rust package `filmlogger-rs-ffi`, lib `filmlogger_rs_ffi`; uniffi surface shared by Android, desktop, and the future Swift client |
 | Compose client | `apps/client` | Gradle root; `shared` (KMP), `androidApp`, `desktopApp`; Android application id `ca.jakelandau.filmlogger` |
+| Swift foundations | `apps/swift-client` | Swift package `FilmLoggerKit` over the generated UniFFI `FilmLoggerFFI` bindings; no SwiftUI app target yet |
 
 Workspace facts: resolver 3, Rust edition 2024, MSRV 1.85, license
 AGPL-3.0-or-later, workspace lints `unsafe_code = "warn"` and
@@ -26,6 +27,18 @@ bindings, Coil 3, and platform seams live in `jvmCommonMain`, with `actual`s in
 `androidMain` and `desktopMain`. The uniffi bindings are generated from the host
 cdylib into `shared/build/generated/uniffi` (gitignored). Coil is pinned to
 3.6.3 because 3.7.0 requires the Compose 1.13 line.
+
+Swift foundations: `apps/swift-client` is a platform-neutral Swift package used
+to keep the Rust/UniFFI surface Apple-compatible before a SwiftUI client exists.
+`FilmLoggerKit` wraps the blocking `Logger` facade on a private serial queue;
+`Sources/FilmLoggerFFI` and `Sources/filmlogger_rs_ffiFFI/include` are
+gitignored build output produced by `apps/swift-client/scripts/generate-bindings.sh`
+(UniFFI `-l swift`). `scripts/test.sh` generates them and runs `swift test` on
+macOS, linking the host debug `libfilmlogger_rs_ffi.dylib`. Do not hand-edit
+generated Swift bindings. A future client must select its own Application
+Support database path (the filename stays `watch_log.db` for portable copies)
+and call the core off the main actor; the package wrapper already enforces the
+serial background boundary.
 
 Native storage: Android opens `<filesDir>/film_logger.db`; desktop opens
 `%APPDATA%\ca.jakelandau.filmlogger\watch_log.db` on Windows or
@@ -234,6 +247,8 @@ it is not a second app-facing API.
 | Android release APK | `bash ./gradlew :androidApp:assembleRelease -PappVersion=0.1.0 -PappVersionCode=1 -PtmdbApiKey="$TMDB_API_KEY" -PcargoBin="$(command -v cargo)" -PndkRoot="$ANDROID_NDK_HOME"` | `apps/client` |
 | Live TMDB smoke | `cargo run -p filmlogger-rs --example tmdb_smoke` | repo root |
 | Regenerate bindings | `bash ./gradlew generateUniffiBindings -PcargoBin="$(command -v cargo)"` | `apps/client` |
+| Generate Swift bindings | `bash apps/swift-client/scripts/generate-bindings.sh` | repo root |
+| Swift package smoke (macOS) | `bash apps/swift-client/scripts/test.sh` | repo root |
 
 Focused checks: `cargo test -p filmlogger-rs <filter>` (or `--test store` for
 one integration file); `bash ./gradlew :shared:desktopTest --tests
@@ -294,10 +309,14 @@ Notes:
   `SOFTWARE` to test a Skiko renderer. Windows with fractional display scaling
   defaults to `OPENGL` because the Direct3D backend softens the client area at
   those scales; integer scaling keeps Skiko's default.
-- CI (`.github/workflows/ci.yml`) runs Rust tests/clippy/fmt on Windows x64,
-  Windows ARM64, Linux x64/ARM64, and macOS; the Compose client tests and
-  app-image packaging on Windows x64, Linux x64, and Linux ARM64; and the
-  Android debug APK. The Linux client rows use `ubuntu-22.04` so the package
+- CI (`.github/workflows/ci.yml`) runs Rust tests on Windows x64, Linux x64,
+  and macOS; clippy/fmt/live smoke once on Linux; Compose client tests on
+  Windows x64 and Linux x64, with app-image packaging on Windows x64, Linux
+  x64, and Linux ARM64; and the Android debug APK. The macOS row is the Apple
+  compatibility gate: besides host tests it runs `cargo check` for
+  `aarch64-apple-ios` and `aarch64-apple-ios-sim` and the Swift package smoke
+  test, because macOS/iOS/iPadOS are future Swift-client targets even though no
+  client ships yet. The Linux client rows use `ubuntu-22.04` so the package
   runtime keeps the glibc 2.35 floor. Release CI builds MSI, DEB, RPM, and the
   signed APK, then signs `SHA256SUMS` with Ed25519.
 - `createDistributable` can stay UP-TO-DATE after a resource change; use
@@ -310,7 +329,9 @@ Notes:
 Core unit tests live beside their modules; integration tests in
 `crates/filmlogger-rs/tests` use wiremock, tempfile, and
 `Store::open_in_memory`. Shared client logic is tested with `kotlin.test` in
-`apps/client/shared/src/jvmCommonTest` and runs on the desktop JVM. Do not add
+`apps/client/shared/src/jvmCommonTest` and runs on the desktop JVM. The Swift
+foundations are tested with XCTest in `apps/swift-client/Tests` on macOS; tests
+that open a logger skip when the build has no compiled TMDB key. Do not add
 live-network tests; the release/updater crypto tests use generated fixtures.
 
 ## Conventions and guardrails

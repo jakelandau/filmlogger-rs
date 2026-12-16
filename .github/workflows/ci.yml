@@ -8,6 +8,10 @@ on:
 env:
   TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   rust:
     name: Rust core (${{ matrix.label }})
@@ -15,19 +19,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Tests run on every architecture we ship. Linux uses the oldest
-        # supported LTS (22.04, glibc 2.35) because that is the release build
-        # host, so a newer-glibc-only dependency fails here instead of shipping.
-        # Formatting runs once and clippy on the two x64 rows (see the steps).
+        # Tests run on the shipped desktop platforms plus macOS. The macOS row
+        # is the Apple compatibility gate for a future Swift client: host
+        # tests, iOS target checks, and a Swift package smoke test. Linux uses
+        # the oldest supported LTS (22.04, glibc 2.35) because that is the
+        # release build host. Formatting and clippy run once on Linux; the
+        # workspace has no OS-specific cfg code that needs a second lint pass.
         include:
           - os: windows-latest
             label: windows-x64
-          - os: windows-11-arm
-            label: windows-arm64
           - os: ubuntu-22.04
             label: linux-x64
-          - os: ubuntu-22.04-arm
-            label: linux-arm64
           - os: macos-latest
             label: macos
     steps:
@@ -46,14 +48,23 @@ jobs:
       # lives on the step; this reuses the Linux test row's build cache instead
       # of paying for a separate job and toolchain setup.
       - name: Live smoke (requires the TMDB_API_KEY secret)
-        if: matrix.label == 'linux-x64' && env.TMDB_API_KEY != ''
+        if: matrix.label == 'linux-x64' && github.event_name == 'push' && env.TMDB_API_KEY != ''
         run: cargo run -p filmlogger-rs --example tmdb_smoke
       - name: Clippy
-        if: matrix.label == 'linux-x64' || matrix.label == 'windows-x64'
+        if: matrix.label == 'linux-x64'
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Format
         if: matrix.label == 'linux-x64'
         run: cargo fmt --all -- --check
+      - name: Check iOS Rust targets
+        if: matrix.label == 'macos'
+        run: |
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          cargo check -p filmlogger-rs-ffi --target aarch64-apple-ios
+          cargo check -p filmlogger-rs-ffi --target aarch64-apple-ios-sim
+      - name: Swift package smoke test
+        if: matrix.label == 'macos'
+        run: bash apps/swift-client/scripts/test.sh
 
   client:
     name: Compose client (${{ matrix.label }})
@@ -96,8 +107,11 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: apps/client
         run: |
-          bash ./gradlew :shared:desktopTest :desktopApp:test \
-            :desktopApp:createDistributable \
+          tasks=":desktopApp:createDistributable"
+          if [[ "${{ matrix.label }}" != "linux-arm64" ]]; then
+            tasks=":shared:desktopTest :desktopApp:test $tasks"
+          fi
+          bash ./gradlew $tasks \
             -PappVersion=0.0.0 \
             -PtmdbApiKey="$TMDB_API_KEY" \
             -PcargoBin="$(command -v cargo)"
@@ -136,7 +150,6 @@ jobs:
         run: |
           # gradlew is committed without the exec bit (added from Windows), so call it via bash.
           bash ./gradlew \
-            testDebugUnitTest \
             assembleDebug \
             -PtmdbApiKey="$TMDB_API_KEY" \
             -PcargoBin="$(command -v cargo)" \

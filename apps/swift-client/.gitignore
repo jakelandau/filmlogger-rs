@@ -1,0 +1,4 @@
+.build/
+.swiftpm/
+Sources/FilmLoggerFFI/*.swift
+Sources/filmlogger_rs_ffiFFI/include/*.h

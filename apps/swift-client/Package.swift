@@ -16,8 +16,8 @@ let package = Package(
         .target(
             name: "filmlogger_rs_ffiFFI",
             path: "Sources/filmlogger_rs_ffiFFI",
-            publicHeadersPath: "include",
-            sources: ["empty.c"]
+            sources: ["empty.c"],
+            publicHeadersPath: "include"
         ),
         // Generated UniFFI Swift bindings land in Sources/FilmLoggerFFI.
         .target(

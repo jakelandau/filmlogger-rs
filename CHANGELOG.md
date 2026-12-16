@@ -96,6 +96,16 @@ example `## [0.1.0] - 2026-11-15`.
 
 ### Changed
 
+- Updated the Rust and client toolchains: MSRV 1.89 with Jiff replacing
+  unmaintained chrono, reqwest 0.13 (rustls with ring and bundled Mozilla roots),
+  uniffi 0.33, rusqlite 0.44 with current bundled SQLite, serde_json 1.0.157,
+  url 2.5.9, rustix 1.1.6, serde 1.0.230, and tokio 1.54.2; Gradle 9.9.4, AGP
+  9.5.3, Compose Multiplatform 1.13.0 with Coil 3.7.0, JNA 5.19.1, AndroidX
+  Core KTX 1.19.1, and AndroidX Activity Compose 1.13.0.
+- Settings credits and `THIRD_PARTY.md` now record bundled runtimes (JDK,
+  Skiko/Skia), the TLS/PKI stack, and resolved shipped transitive components,
+  and the Android compile SDK is 37.1 for current AndroidX/Compose/Coil
+  metadata.
 - Android and desktop now render the same shared Compose UI and use the same
   shared Kotlin logic; only native chrome, widgets, and platform seams differ.
 - Desktop packaging moved from Tauri to the JDK's jpackage (MSI, DEB, RPM) and
@@ -131,10 +141,10 @@ example `## [0.1.0] - 2026-11-15`.
   cards render; full metadata loads with a film page.
 - Android now takes its format keys and film keys from the Rust core instead of
   its own tables, so a core key change cannot leave the app behind.
-- Android toolchain upgraded to Gradle 9.9.1 and AGP 9.5.1, with AGP's built-in
-  Kotlin (2.2.10) replacing the `kotlin-android` plugin; `lintDebug` now passes,
-  with uniffi's generated cleaner exempted from the reflection-blind `NewApi`
-  check.
+- Android toolchain upgraded to Gradle 9.9.4 and AGP 9.5.3, with AGP's built-in
+  Kotlin support replacing the `kotlin-android` plugin and the client on Kotlin
+  2.5.0; `lintDebug` passes, with uniffi's generated cleaner exempted from the
+  reflection-blind `NewApi` check.
 - Stats tab: dropped the first/last-watched line, the most-watched-films table,
   and the auditorium breakdown; ratings now show liked/disliked only as a pie
   chart, projection family is a pie chart, year/month/weekday share one
@@ -200,6 +210,10 @@ example `## [0.1.0] - 2026-11-15`.
   checks and the Swift smoke test, cancels stale PR runs, runs desktop tests on
   Windows/Linux x64 only, and drops redundant Rust platform rows and the empty
   Android unit-test task.
+- A per-asset attribution manifest under `cert-icons/ATTRIBUTION.md`, linked
+  from `THIRD_PARTY.md` and checked by `AssetAttributionTest`, tracks bundled
+  rating/flag artwork, the project-authored not-rated placeholder, and the TMDB
+  logo.
 
 ### Removed
 
@@ -214,6 +228,10 @@ example `## [0.1.0] - 2026-11-15`.
 
 ### Fixed
 
+- The macOS Swift package manifest now declares its C target `sources` before
+  `publicHeadersPath`, unblocking the Apple compatibility CI smoke test.
+- Stored chrono-era watch-log JSON and RFC 3339 FFI timestamps remain readable
+  after the Jiff migration, with explicit compatibility tests.
 - Invalid database imports no longer replace the live database.
 - Exporting over the live database path is rejected instead of deleting it.
 - Deleting a viewing correctly recounts the remaining viewings as rewatches or

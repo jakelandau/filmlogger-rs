@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Local, Utc};
+use jiff::{Timestamp, ZonedDateTime};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::error::Error;
@@ -783,7 +783,7 @@ pub struct FilmMetadata {
     /// Whether the user put the film on their watchlist.
     pub watchlisted: bool,
     /// When the TMDB-sourced metadata was last refreshed.
-    pub metadata_refreshed_at: Option<DateTime<Utc>>,
+    pub metadata_refreshed_at: Option<Timestamp>,
 }
 
 impl FilmMetadata {
@@ -818,7 +818,7 @@ impl FilmMetadata {
             collection: movie.collection.clone(),
             favorite: false,
             watchlisted: false,
-            metadata_refreshed_at: Some(Utc::now()),
+            metadata_refreshed_at: Some(Timestamp::now()),
         }
     }
 
@@ -863,7 +863,7 @@ pub struct FilmListEntry {
     /// Number of stored viewings.
     pub viewings: usize,
     /// The most recent viewing instant, if any.
-    pub last_watched_at: Option<DateTime<Utc>>,
+    pub last_watched_at: Option<Timestamp>,
 }
 
 /// The Films-tab and collection-card projection of a stored film.
@@ -901,9 +901,9 @@ pub struct FilmStats {
     /// Home viewings.
     pub home: usize,
     /// The first viewing instant, if any.
-    pub first_watched_at: Option<DateTime<Utc>>,
+    pub first_watched_at: Option<Timestamp>,
     /// The most recent viewing instant, if any.
-    pub last_watched_at: Option<DateTime<Utc>>,
+    pub last_watched_at: Option<Timestamp>,
     /// Viewings per format summary.
     pub formats: BTreeMap<String, usize>,
 }
@@ -924,7 +924,7 @@ pub struct FilmPage {
 #[serde(default)]
 pub struct NewLogDetails {
     /// When the film was watched; defaults to now.
-    pub watched_at: Option<DateTime<Utc>>,
+    pub watched_at: Option<Timestamp>,
     /// The IANA time zone the time was entered in, if known.
     pub timezone: Option<String>,
     /// Free-form notes.
@@ -997,7 +997,7 @@ pub struct WatchLog {
     /// Where it was watched.
     pub venue: Venue,
     /// The instant the film was watched, in UTC.
-    pub watched_at: DateTime<Utc>,
+    pub watched_at: Timestamp,
     /// The IANA time zone the viewing time was entered in, if known.
     #[serde(default)]
     pub timezone: Option<String>,
@@ -1024,13 +1024,13 @@ pub struct WatchLog {
 
 impl WatchLog {
     /// Create a log. `local` is the device-local wall time (e.g.
-    /// [`Local::now`]); it is translated to UTC using the device's current
+    /// [`ZonedDateTime::now`]); it is translated to UTC using the device's current
     /// timezone offset.
     pub fn new(
         film_id: FilmId,
         title: impl Into<String>,
         venue: Venue,
-        local: DateTime<Local>,
+        local: &ZonedDateTime,
     ) -> Self {
         Self {
             id: 0,
@@ -1042,7 +1042,7 @@ impl WatchLog {
             poster_path: None,
             certifications: None,
             venue,
-            watched_at: local.with_timezone(&Utc),
+            watched_at: local.timestamp(),
             timezone: None,
             notes: None,
             rating: None,
@@ -1053,9 +1053,9 @@ impl WatchLog {
         }
     }
 
-    /// Convenience: [`Self::new`] with [`Local::now`].
+    /// Convenience: [`Self::new`] with [`ZonedDateTime::now`].
     pub fn now(film_id: FilmId, title: impl Into<String>, venue: Venue) -> Self {
-        Self::new(film_id, title, venue, Local::now())
+        Self::new(film_id, title, venue, &ZonedDateTime::now())
     }
 
     /// Create a log from a resolved TMDB movie.
@@ -1064,7 +1064,7 @@ impl WatchLog {
     /// TMDB id. Denormalized fields (`imdb_id`, `tmdb_id`, `release_year`,
     /// `title`, `poster_path`, `certifications`) are filled from the movie.
     #[must_use]
-    pub fn from_movie(movie: &Movie, venue: Venue, local: DateTime<Local>) -> Self {
+    pub fn from_movie(movie: &Movie, venue: Venue, local: &ZonedDateTime) -> Self {
         let film_id = match &movie.imdb_id {
             Some(imdb) => FilmId::Imdb(imdb.clone()),
             None => FilmId::Tmdb(movie.id),
@@ -1079,7 +1079,7 @@ impl WatchLog {
             poster_path: movie.poster_path.clone(),
             certifications: movie.certifications.clone(),
             venue,
-            watched_at: local.with_timezone(&Utc),
+            watched_at: local.timestamp(),
             timezone: None,
             notes: None,
             rating: None,
@@ -1090,10 +1090,10 @@ impl WatchLog {
         }
     }
 
-    /// Convenience: [`Self::from_movie`] with [`Local::now`].
+    /// Convenience: [`Self::from_movie`] with [`ZonedDateTime::now`].
     #[must_use]
     pub fn from_movie_now(movie: &Movie, venue: Venue) -> Self {
-        Self::from_movie(movie, venue, Local::now())
+        Self::from_movie(movie, venue, &ZonedDateTime::now())
     }
 
     /// Create a log of a stored film with a known viewing format.
@@ -1110,7 +1110,7 @@ impl WatchLog {
         film: &FilmMetadata,
         venue: Venue,
         format: Format,
-        local: DateTime<Local>,
+        local: &ZonedDateTime,
     ) -> Result<Self, Error> {
         let mut log = Self::new(film.film_id.clone(), &film.title, venue, local);
         log.imdb_id.clone_from(&film.imdb_id);
@@ -1148,14 +1148,14 @@ impl WatchLog {
         title: impl Into<String>,
         venue: Venue,
         format: Format,
-        local: DateTime<Local>,
+        local: &ZonedDateTime,
     ) -> Result<Self, Error> {
         let mut log = Self::new(film_id, title, venue, local);
         log.attach_format(venue, format)?;
         Ok(log)
     }
 
-    /// Convenience: [`Self::with_format`] with [`Local::now`].
+    /// Convenience: [`Self::with_format`] with [`ZonedDateTime::now`].
     ///
     /// # Errors
     ///
@@ -1166,7 +1166,7 @@ impl WatchLog {
         venue: Venue,
         format: Format,
     ) -> Result<Self, Error> {
-        Self::with_format(film_id, title, venue, format, Local::now())
+        Self::with_format(film_id, title, venue, format, &ZonedDateTime::now())
     }
 
     /// Create a log from a resolved TMDB movie with a known viewing format.
@@ -1179,14 +1179,14 @@ impl WatchLog {
         movie: &Movie,
         venue: Venue,
         format: Format,
-        local: DateTime<Local>,
+        local: &ZonedDateTime,
     ) -> Result<Self, Error> {
         let mut log = Self::from_movie(movie, venue, local);
         log.attach_format(venue, format)?;
         Ok(log)
     }
 
-    /// Convenience: [`Self::from_movie_with_format`] with [`Local::now`].
+    /// Convenience: [`Self::from_movie_with_format`] with [`ZonedDateTime::now`].
     ///
     /// # Errors
     ///
@@ -1196,7 +1196,7 @@ impl WatchLog {
         venue: Venue,
         format: Format,
     ) -> Result<Self, Error> {
-        Self::from_movie_with_format(movie, venue, format, Local::now())
+        Self::from_movie_with_format(movie, venue, format, &ZonedDateTime::now())
     }
 
     /// Attach notes (builder-style).
@@ -1227,10 +1227,10 @@ impl WatchLog {
     /// or a format validation error if the format is internally inconsistent.
     #[must_use = "a watch log must be validated before persistence"]
     pub fn validate(&self) -> Result<(), Error> {
-        if let Some(n) = self.watch_count {
-            if n < 1 {
-                return Err(Error::InvalidWatchCount { count: n });
-            }
+        if let Some(n) = self.watch_count
+            && n < 1
+        {
+            return Err(Error::InvalidWatchCount { count: n });
         }
         let Some(format) = self.format.clone() else {
             return Err(Error::MissingFormat { venue: self.venue });
@@ -1257,7 +1257,7 @@ mod tests {
     };
     use crate::error::Error;
     use crate::tmdb::Movie;
-    use chrono::{DateTime, Local, Utc};
+    use jiff::{Timestamp, ZonedDateTime};
 
     fn make_movie(imdb_id: Option<String>) -> Movie {
         Movie {
@@ -1315,23 +1315,56 @@ mod tests {
 
     #[test]
     fn watched_at_is_utc_instant() {
-        let fixed = chrono::DateTime::parse_from_rfc3339("2026-10-25T18:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc);
-        let local: DateTime<Local> = fixed.with_timezone(&Local);
+        let fixed: Timestamp = "2026-10-25T18:00:00Z".parse().unwrap();
+        let local = fixed.to_zoned_datetime(jiff::tz::TimeZone::UTC);
         let log = WatchLog::new(
             FilmId::Imdb("tt0137523".into()),
             "Test",
             Venue::Theatre,
-            local,
+            &local,
         );
         assert_eq!(log.watched_at, fixed);
     }
 
     #[test]
+    fn legacy_chrono_json_timestamps_remain_compatible() {
+        let stamp: Timestamp = "2020-06-01T12:00:00Z".parse().unwrap();
+        assert_eq!(
+            serde_json::to_string(&stamp).unwrap(),
+            r#""2020-06-01T12:00:00Z""#
+        );
+        let precise: Timestamp =
+            serde_json::from_str(r#""2020-06-01T12:00:00.123456789Z""#).unwrap();
+        assert_eq!(precise.as_millisecond(), 1_591_012_800_123);
+
+        let legacy = r#"{
+            "id": 7,
+            "film_id": "tt0137523",
+            "imdb_id": "tt0137523",
+            "tmdb_id": 550,
+            "title": "Fight Club",
+            "release_year": 1999,
+            "poster_path": null,
+            "certifications": null,
+            "venue": "home",
+            "watched_at": "2020-06-01T12:00:00Z",
+            "timezone": "America/Toronto",
+            "notes": null,
+            "rating": "up",
+            "rewatch": true,
+            "watch_count": 2,
+            "format": {"home": {"medium": "bluray", "three_d": false, "hfr": false}},
+            "format_summary": "Blu-ray"
+        }"#;
+        let log: WatchLog = serde_json::from_str(legacy).unwrap();
+        assert_eq!(log.watched_at, stamp);
+        assert_eq!(log.rating, Some(Rating::Up));
+    }
+
+    #[test]
     fn from_movie_fills_fields() {
         let movie = make_movie(Some("tt0137523".into()));
-        let log = WatchLog::from_movie(&movie, Venue::Theatre, Local::now());
+        let log = WatchLog::from_movie(&movie, Venue::Theatre, &ZonedDateTime::now());
         assert_eq!(log.film_id, FilmId::Imdb("tt0137523".into()));
         assert_eq!(log.imdb_id, Some("tt0137523".into()));
         assert_eq!(log.tmdb_id, Some(550));
@@ -1339,7 +1372,7 @@ mod tests {
         assert_eq!(log.title, "Fight Club");
 
         let movie_no_imdb = make_movie(None);
-        let log2 = WatchLog::from_movie(&movie_no_imdb, Venue::Home, Local::now());
+        let log2 = WatchLog::from_movie(&movie_no_imdb, Venue::Home, &ZonedDateTime::now());
         assert_eq!(log2.film_id, FilmId::Tmdb(550));
     }
 

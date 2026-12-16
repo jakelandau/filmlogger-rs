@@ -11,15 +11,15 @@ name = "filmlogger_rs_ffi"
 crate-type = ["cdylib", "staticlib", "lib"]
 
 [dependencies]
-chrono = { workspace = true }
+jiff = { workspace = true }
 serde_json = { workspace = true }
 filmlogger-rs = { path = "../filmlogger-rs" }
-uniffi = { version = "0.32" }
+uniffi = { version = "0.33" }
 
 [dev-dependencies]
 # Enables the `uniffi-bindgen` CLI (via `uniffi::uniffi_bindgen_main`) for the
 # `bindgen` example; kept to dev so the shipped cdylib stays lean.
-uniffi = { version = "0.32", features = ["cli"] }
+uniffi = { version = "0.33", features = ["cli"] }
 
 [lints]
 workspace = true

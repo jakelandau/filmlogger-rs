@@ -31,10 +31,8 @@ fn test_log(film_id: FilmId, title: &str, venue: Venue) -> WatchLog {
     log
 }
 
-fn at(iso: &str) -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::parse_from_rfc3339(iso)
-        .unwrap()
-        .with_timezone(&chrono::Utc)
+fn at(iso: &str) -> jiff::Timestamp {
+    iso.parse().unwrap()
 }
 
 #[test]
@@ -380,7 +378,7 @@ fn migration_v1_preserves_logs_and_builds_films() {
             conn.execute(
                 "INSERT INTO watch_log (watched_at, doc) VALUES (?1, ?2)",
                 rusqlite::params![
-                    log.watched_at.to_rfc3339(),
+                    log.watched_at.to_string(),
                     serde_json::to_string(log).unwrap()
                 ],
             )
@@ -490,7 +488,7 @@ fn film_upsert_preserves_user_state() {
 
     let mut film: FilmMetadata = store.get_film(&film_id).unwrap().unwrap();
     film.title = "Fight Club (Remastered)".into();
-    film.metadata_refreshed_at = Some(chrono::Utc::now());
+    film.metadata_refreshed_at = Some(jiff::Timestamp::now());
     store.upsert_film(&film).unwrap();
 
     let refreshed = store.get_film(&film_id).unwrap().unwrap();

@@ -169,9 +169,7 @@ fn add_film_applies_details() {
     let server = start_tmdb("Fight Club");
     let logger = logger_at(&db, &server);
 
-    let watched_at = chrono::DateTime::parse_from_rfc3339("2020-06-01T12:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let watched_at: jiff::Timestamp = "2020-06-01T12:00:00Z".parse().unwrap();
     let details = NewLogDetails {
         watched_at: Some(watched_at),
         timezone: Some(" Europe/London ".into()),
@@ -266,9 +264,7 @@ fn film_page_reports_history_and_stats() {
         )
         .unwrap();
     let film_id = FilmId::Imdb("tt0137523".into());
-    let earlier = chrono::DateTime::parse_from_rfc3339("2020-06-01T12:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let earlier: jiff::Timestamp = "2020-06-01T12:00:00Z".parse().unwrap();
     logger
         .log_film(
             &film_id,
@@ -301,9 +297,7 @@ fn stats_breakdowns() {
     let server = start_tmdb("Fight Club");
     let logger = logger_at(&db, &server);
 
-    let watched_at = chrono::DateTime::parse_from_rfc3339("2021-03-04T20:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let watched_at: jiff::Timestamp = "2021-03-04T20:00:00Z".parse().unwrap();
     let store = logger.store();
     let mut inserts = Vec::new();
     for (venue, format) in [
@@ -359,11 +353,7 @@ fn stats_for_year_limits_counts_but_keeps_full_rewatch_history() {
     let logger = logger_at(&db, &server);
     let store = logger.store();
     let film = FilmId::Imdb("tt0137523".into());
-    let at = |value: &str| {
-        chrono::DateTime::parse_from_rfc3339(value)
-            .unwrap()
-            .with_timezone(&chrono::Utc)
-    };
+    let at = |value: &str| value.parse::<jiff::Timestamp>().unwrap();
     for (watched_at, venue, format) in [
         ("2020-06-01T12:00:00Z", Venue::Home, bluray()),
         ("2021-06-01T12:00:00Z", Venue::Home, bluray()),

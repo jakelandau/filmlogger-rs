@@ -9,8 +9,11 @@ internal val CREDIT_GROUPS = listOf(
     CreditGroup(
         "Rust core",
         listOf(
-            Credit("chrono", "MIT OR Apache-2.0"),
+            Credit("Jiff", "Unlicense OR MIT"),
             Credit("reqwest", "MIT OR Apache-2.0"),
+            Credit("rustls", "Apache-2.0 OR ISC OR MIT"),
+            Credit("ring (rustls crypto provider)", "Apache-2.0 AND ISC"),
+            Credit("webpki-root-certs (Mozilla CA roots)", "CDLA-Permissive-2.0"),
             Credit("rusqlite", "MIT"),
             Credit("serde", "MIT OR Apache-2.0"),
             Credit("serde_json", "MIT OR Apache-2.0"),
@@ -28,10 +31,19 @@ internal val CREDIT_GROUPS = listOf(
             Credit("kotlinx.coroutines", "Apache-2.0"),
             Credit("Coil 3 (Compose, SVG, network)", "Apache-2.0"),
             Credit("OkHttp (via Coil)", "Apache-2.0"),
+            Credit("Okio (via OkHttp)", "Apache-2.0"),
             Credit("Bouncy Castle (Ed25519 verification)", "MIT"),
             Credit("Gson (GitHub release parsing)", "Apache-2.0"),
             Credit("JNA", "Apache-2.0 OR LGPL-2.1"),
             Credit("UniFFI", "MPL-2.0"),
+        ),
+    ),
+    CreditGroup(
+        "Shipped runtime",
+        listOf(
+            Credit("Eclipse Temurin / OpenJDK 21 runtime", "GPL-2.0-with-Classpath-Exception"),
+            Credit("Skiko (Compose Desktop graphics)", "Apache-2.0"),
+            Credit("Skia (via Skiko)", "BSD-3-Clause"),
         ),
     ),
     CreditGroup(
@@ -50,6 +62,11 @@ internal val CREDIT_GROUPS = listOf(
                 "Official rating symbols and country flags",
                 "Wikimedia Commons contributors (individual file licenses)",
             ),
+            Credit(
+                "Not-rated placeholder artwork",
+                "FilmLogger contributors (AGPL-3.0-or-later)",
+            ),
+            Credit("TMDB logo and API metadata", "The Movie Database (TMDB) attribution"),
         ),
     ),
 )

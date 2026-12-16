@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use chrono::{DateTime, Datelike, Local, Months, NaiveDate, Utc};
+use jiff::{Timestamp, ToSpan, ZonedDateTime, civil::Date, tz::TimeZone};
 
 use crate::catalog::{FormatCatalog, format_catalog};
 use crate::domain::{
@@ -145,7 +145,7 @@ impl FilmLogger {
         details: &NewLogDetails,
     ) -> Result<WatchLog, Error> {
         let film = self.store.get_film(film_id)?.ok_or(Error::FilmNotFound)?;
-        let mut log = WatchLog::from_film(&film, venue, format, Local::now())?;
+        let mut log = WatchLog::from_film(&film, venue, format, &ZonedDateTime::now())?;
         apply_details(&mut log, details);
         self.store.insert(log)
     }
@@ -312,19 +312,21 @@ impl FilmLogger {
     /// Returns [`Error::InvalidStatsScope`] when a year cannot be represented
     /// as a UTC calendar range, or store/serialization errors.
     pub fn stats_for(&self, scope: StatsScope) -> Result<Stats, Error> {
-        let now = Utc::now();
+        let now = Timestamp::now();
+        let now_utc = now.to_zoned_datetime(TimeZone::UTC);
         match scope {
             StatsScope::AllTime => self.store.stats(),
             StatsScope::ThisYear => {
-                let (start, end) = year_bounds(now.year())?;
+                let (start, end) = year_bounds(i32::from(now_utc.year()))?;
                 self.store.stats_in_range(Some(start), Some(end))
             }
             StatsScope::Last12Months => {
-                let start = now.checked_sub_months(Months::new(12)).ok_or_else(|| {
-                    Error::InvalidStatsScope {
+                let start = now_utc
+                    .checked_sub(12.months())
+                    .map_err(|_| Error::InvalidStatsScope {
                         detail: "the trailing twelve-month range is out of bounds".into(),
-                    }
-                })?;
+                    })?
+                    .timestamp();
                 self.store.stats_in_range(Some(start), Some(now))
             }
             StatsScope::Year(year) => {
@@ -389,18 +391,26 @@ impl FilmLogger {
 }
 
 /// UTC bounds of a calendar year as a half-open interval.
-fn year_bounds(year: i32) -> Result<(DateTime<Utc>, DateTime<Utc>), Error> {
+fn year_bounds(year: i32) -> Result<(Timestamp, Timestamp), Error> {
     let invalid = || Error::InvalidStatsScope {
         detail: format!("year {year} is not a valid UTC calendar range"),
     };
     let next = year.checked_add(1).ok_or_else(invalid)?;
-    let start = NaiveDate::from_ymd_opt(year, 1, 1)
-        .and_then(|date| date.and_hms_opt(0, 0, 0))
-        .ok_or_else(invalid)?;
-    let end = NaiveDate::from_ymd_opt(next, 1, 1)
-        .and_then(|date| date.and_hms_opt(0, 0, 0))
-        .ok_or_else(invalid)?;
-    Ok((start.and_utc(), end.and_utc()))
+    let start_year = i16::try_from(year).map_err(|_| invalid())?;
+    let end_year = i16::try_from(next).map_err(|_| invalid())?;
+    let start = Date::new(start_year, 1, 1)
+        .map_err(|_| invalid())?
+        .at(0, 0, 0, 0)
+        .to_zoned_datetime(TimeZone::UTC)
+        .map_err(|_| invalid())?
+        .timestamp();
+    let end = Date::new(end_year, 1, 1)
+        .map_err(|_| invalid())?
+        .at(0, 0, 0, 0)
+        .to_zoned_datetime(TimeZone::UTC)
+        .map_err(|_| invalid())?
+        .timestamp();
+    Ok((start, end))
 }
 
 /// Apply the user-supplied details to a new log.

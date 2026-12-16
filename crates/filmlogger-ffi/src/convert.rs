@@ -1,6 +1,6 @@
 //! Conversions between [`filmlogger_rs`] core types and this crate's uniffi DTOs.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 use crate::types::{
     CastMember, Certification, Certifications, Collection, CollectionPart, CollectionRef,
@@ -641,8 +641,9 @@ impl WatchLog {
     /// Returns [`LoggerError::Serde`] if `watched_at` is not a valid RFC 3339
     /// timestamp.
     pub fn to_core(&self) -> Result<core::WatchLog, LoggerError> {
-        let watched_at = DateTime::parse_from_rfc3339(&self.watched_at)
-            .map(|d| d.with_timezone(&Utc))
+        let watched_at = self
+            .watched_at
+            .parse::<Timestamp>()
             .map_err(|e| LoggerError::Serde {
                 detail: format!("invalid watched_at: {e}"),
             })?;
@@ -680,7 +681,7 @@ impl From<core::WatchLog> for WatchLog {
             poster_path: l.poster_path,
             certifications: l.certifications.map(Into::into),
             venue: l.venue.into(),
-            watched_at: l.watched_at.to_rfc3339(),
+            watched_at: l.watched_at.to_string(),
             timezone: l.timezone,
             notes: l.notes,
             rating: l.rating.map(Into::into),
@@ -823,8 +824,8 @@ impl From<core::Stats> for Stats {
             rewatched_films: u32::try_from(s.rewatched_films).unwrap_or(u32::MAX),
             top_rewatched_films: s.top_rewatched_films.into_iter().map(Into::into).collect(),
             rewatches_by_year: year_counts(s.rewatches_by_year),
-            first_viewed_at: s.first_viewed_at.map(|d| d.to_rfc3339()),
-            last_viewed_at: s.last_viewed_at.map(|d| d.to_rfc3339()),
+            first_viewed_at: s.first_viewed_at.map(|d| d.to_string()),
+            last_viewed_at: s.last_viewed_at.map(|d| d.to_string()),
         }
     }
 }
@@ -973,7 +974,7 @@ impl From<core::FilmMetadata> for FilmMetadata {
             collection: f.collection.map(Into::into),
             favorite: f.favorite,
             watchlisted: f.watchlisted,
-            metadata_refreshed_at: f.metadata_refreshed_at.map(|d| d.to_rfc3339()),
+            metadata_refreshed_at: f.metadata_refreshed_at.map(|d| d.to_string()),
         }
     }
 }
@@ -999,7 +1000,7 @@ impl From<core::FilmListEntry> for FilmListEntry {
             film: e.film.into(),
             #[allow(clippy::cast_possible_truncation)]
             viewings: e.viewings as u32,
-            last_watched_at: e.last_watched_at.map(|d| d.to_rfc3339()),
+            last_watched_at: e.last_watched_at.map(|d| d.to_string()),
         }
     }
 }
@@ -1013,8 +1014,8 @@ impl From<core::FilmStats> for FilmStats {
             theatre: s.theatre as u32,
             #[allow(clippy::cast_possible_truncation)]
             home: s.home as u32,
-            first_watched_at: s.first_watched_at.map(|d| d.to_rfc3339()),
-            last_watched_at: s.last_watched_at.map(|d| d.to_rfc3339()),
+            first_watched_at: s.first_watched_at.map(|d| d.to_string()),
+            last_watched_at: s.last_watched_at.map(|d| d.to_string()),
             formats: count_entries(s.formats),
         }
     }
@@ -1110,13 +1111,9 @@ impl NewLogDetails {
     /// timestamp.
     pub fn to_core(&self) -> Result<core::NewLogDetails, LoggerError> {
         let watched_at = match &self.watched_at {
-            Some(value) => Some(
-                DateTime::parse_from_rfc3339(value)
-                    .map(|d| d.with_timezone(&Utc))
-                    .map_err(|e| LoggerError::Serde {
-                        detail: format!("invalid watched_at: {e}"),
-                    })?,
-            ),
+            Some(value) => Some(value.parse::<Timestamp>().map_err(|e| LoggerError::Serde {
+                detail: format!("invalid watched_at: {e}"),
+            })?),
             None => None,
         };
         Ok(core::NewLogDetails {
@@ -1221,10 +1218,33 @@ mod tests {
         redact_api_key,
     };
     use crate::types::{
-        Dci, Film, Format, FormatParts, HomeMedium, Imax, Projection, ScreenClass, UpdateChannel,
-        Venue,
+        Dci, Film, Format, FormatParts, HomeMedium, Imax, NewLogDetails, Projection, ScreenClass,
+        UpdateChannel, Venue, WatchLog,
     };
     use filmlogger_rs as core;
+
+    #[test]
+    fn watched_at_roundtrips_as_rfc3339() {
+        let mut log = core::WatchLog::now(
+            core::FilmId::Imdb("tt0137523".into()),
+            "Fight Club",
+            core::Venue::Home,
+        );
+        let watched_at = "2020-06-01T12:00:00Z".parse().unwrap();
+        log.watched_at = watched_at;
+        let ffi: WatchLog = log.into();
+        assert_eq!(ffi.watched_at, "2020-06-01T12:00:00Z");
+        let roundtrip = ffi.to_core().unwrap();
+        assert_eq!(roundtrip.watched_at, watched_at);
+
+        let legacy = NewLogDetails {
+            watched_at: Some("2020-06-01T12:00:00+00:00".into()),
+            timezone: None,
+            notes: None,
+            rating: None,
+        };
+        assert_eq!(legacy.to_core().unwrap().watched_at, Some(watched_at));
+    }
 
     #[test]
     fn api_key_query_values_are_redacted() {

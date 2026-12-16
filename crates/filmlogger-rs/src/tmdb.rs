@@ -10,6 +10,7 @@
 //! JWT, starting with `eyJ`) is sent as `Authorization: Bearer`, anything else
 //! as the `?api_key=` query parameter.
 
+use std::sync::Once;
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
@@ -20,6 +21,9 @@ use crate::error::Error;
 
 /// Base URL of the live TMDB API.
 const TMDB_BASE_URL: &str = "https://api.themoviedb.org/3";
+
+/// Installs the rustls crypto provider before the first HTTP client is built.
+static PROVIDER: Once = Once::new();
 
 /// Base URL of the TMDB image CDN.
 const IMAGE_BASE_URL: &str = "https://image.tmdb.org/t/p";
@@ -210,9 +214,20 @@ impl TmdbClient {
         } else {
             Auth::ApiKey(api_key)
         };
+        // `reqwest` is built with `rustls-no-provider` so Android can use the
+        // pure-Rust ring provider instead of aws-lc-rs' C toolchain. Install a
+        // default provider once, and pin the Mozilla root store so TLS does not
+        // depend on platform-verifier bindings being packaged into the app.
+        PROVIDER.call_once(|| {
+            let _ = rustls::crypto::ring::default_provider().install_default();
+        });
+        let roots = webpki_root_certs::TLS_SERVER_ROOT_CERTS
+            .iter()
+            .filter_map(|cert| reqwest::Certificate::from_der(cert.as_ref()).ok());
         let http = reqwest::blocking::Client::builder()
             .timeout(Duration::from_secs(15))
             .user_agent(concat!("FilmLogger/", env!("CARGO_PKG_VERSION")))
+            .tls_certs_only(roots)
             .build()
             .unwrap_or_else(|_| reqwest::blocking::Client::new());
         Self {

@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
 
-use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use jiff::{Timestamp, tz::TimeZone};
 use rusqlite::backup::Backup;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::Serialize;
@@ -28,6 +28,22 @@ use crate::error::Error;
 
 /// The `settings` table row key for the [`Settings`] document.
 const SETTINGS_KEY: &str = "settings";
+
+/// English month labels used in statistics, January first.
+const MONTH_NAMES: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
 
 /// The schema version this build creates and understands.
 const SCHEMA_VERSION: i64 = 3;
@@ -88,12 +104,12 @@ impl Store {
         log.watch_count = None;
         log.set_derived();
         log.validate()?;
-        let watched_at_ms = log.watched_at.timestamp_millis();
+        let watched_at_ms = log.watched_at.as_millisecond();
         let tx = self.conn.unchecked_transaction()?;
         insert_film_row(
             &tx,
             &FilmMetadata::from_log(&log),
-            &Utc::now().to_rfc3339(),
+            &Timestamp::now().to_string(),
             true,
         )?;
         tx.execute(
@@ -215,13 +231,13 @@ impl Store {
         log.watch_count = None;
         log.set_derived();
         log.validate()?;
-        let watched_at_ms = log.watched_at.timestamp_millis();
+        let watched_at_ms = log.watched_at.as_millisecond();
         let doc = serde_json::to_string(&log)?;
         let tx = self.conn.unchecked_transaction()?;
         insert_film_row(
             &tx,
             &FilmMetadata::from_log(&log),
-            &Utc::now().to_rfc3339(),
+            &Timestamp::now().to_string(),
             true,
         )?;
         tx.execute(
@@ -295,7 +311,7 @@ impl Store {
             films.push(FilmListEntry {
                 film: library_film_from_raw(raw)?,
                 viewings: usize::try_from(viewings).unwrap_or(usize::MAX),
-                last_watched_at: last.and_then(DateTime::from_timestamp_millis),
+                last_watched_at: last.and_then(|ms| Timestamp::from_millisecond(ms).ok()),
             });
         }
         Ok(films)
@@ -360,8 +376,8 @@ impl Store {
     /// stored document cannot be deserialized.
     pub fn stats_in_range(
         &self,
-        start: Option<DateTime<Utc>>,
-        end: Option<DateTime<Utc>>,
+        start: Option<Timestamp>,
+        end: Option<Timestamp>,
     ) -> Result<Stats, Error> {
         let films = self.film_aggregates()?;
         let board = self.settings()?.selected_board;
@@ -501,12 +517,12 @@ impl Store {
     /// otherwise [`Error::Sqlite`].
     pub fn export_to(&self, dest: impl AsRef<Path>) -> Result<(), Error> {
         let dest = dest.as_ref();
-        if let (Ok(a), Ok(b)) = (dest.canonicalize(), self.path().canonicalize()) {
-            if a == b {
-                return Err(Error::InvalidExport {
-                    detail: "destination is the live database".to_owned(),
-                });
-            }
+        if let (Ok(a), Ok(b)) = (dest.canonicalize(), self.path().canonicalize())
+            && a == b
+        {
+            return Err(Error::InvalidExport {
+                detail: "destination is the live database".to_owned(),
+            });
         }
         if dest.exists() {
             std::fs::remove_file(dest)?;
@@ -529,12 +545,12 @@ impl Store {
     /// check; otherwise [`Error::Sqlite`].
     pub fn import_from(&mut self, src: impl AsRef<Path>) -> Result<(), Error> {
         let src = src.as_ref();
-        if let (Ok(a), Ok(b)) = (src.canonicalize(), self.path().canonicalize()) {
-            if a == b {
-                return Err(Error::InvalidImport {
-                    detail: "source is the live database".to_owned(),
-                });
-            }
+        if let (Ok(a), Ok(b)) = (src.canonicalize(), self.path().canonicalize())
+            && a == b
+        {
+            return Err(Error::InvalidImport {
+                detail: "source is the live database".to_owned(),
+            });
         }
         let invalid = |e: rusqlite::Error| Error::InvalidImport {
             detail: e.to_string(),
@@ -681,11 +697,12 @@ impl Store {
         for (id, watched_at, doc) in rows {
             let log: WatchLog =
                 serde_json::from_str(&doc).map_err(|_| Error::InvalidStoredLog { id })?;
-            let watched_at_ms = DateTime::parse_from_rfc3339(&watched_at)
+            let watched_at_ms = watched_at
+                .parse::<Timestamp>()
                 .map_err(|_| Error::InvalidStoredLog { id })?
-                .timestamp_millis();
+                .as_millisecond();
             let film = FilmMetadata::from_log(&log);
-            insert_film_row(&tx, &film, &Utc::now().to_rfc3339(), true)?;
+            insert_film_row(&tx, &film, &Timestamp::now().to_string(), true)?;
             tx.execute(
                 "INSERT INTO watch_log_v2 (id, film_id, watched_at_ms, doc) VALUES (?1, ?2, ?3, ?4)",
                 params![id, log.film_id.key(), watched_at_ms, doc],
@@ -858,6 +875,15 @@ struct FilmAggregate {
     certifications: Option<Certifications>,
 }
 
+/// The UTC calendar year and month of an instant.
+fn utc_year_month(timestamp: Timestamp) -> (i32, u32) {
+    let utc = timestamp.to_zoned_datetime(TimeZone::UTC);
+    (
+        i32::from(utc.year()),
+        u32::try_from(utc.month()).unwrap_or(1),
+    )
+}
+
 /// Mutable accumulation state for [`Store::stats_in_range`].
 #[derive(Default)]
 struct StatsAccumulator {
@@ -881,8 +907,8 @@ struct StatsAccumulator {
     ordinals: HashMap<FilmId, usize>,
     total_viewings: usize,
     rewatches: usize,
-    first_viewed_at: Option<DateTime<Utc>>,
-    last_viewed_at: Option<DateTime<Utc>>,
+    first_viewed_at: Option<Timestamp>,
+    last_viewed_at: Option<Timestamp>,
 }
 
 impl StatsAccumulator {
@@ -891,8 +917,8 @@ impl StatsAccumulator {
         log: &WatchLog,
         films: &HashMap<FilmId, FilmAggregate>,
         board: &str,
-        start: Option<DateTime<Utc>>,
-        end: Option<DateTime<Utc>>,
+        start: Option<Timestamp>,
+        end: Option<Timestamp>,
     ) {
         // Count every viewing for the film so rewatch status reflects the
         // complete history even when this row is outside the range.
@@ -917,10 +943,8 @@ impl StatsAccumulator {
         );
         if ordinal > 1 {
             self.rewatches += 1;
-            *self
-                .rewatches_by_year
-                .entry(log.watched_at.year())
-                .or_default() += 1;
+            let (year, _) = utc_year_month(log.watched_at);
+            *self.rewatches_by_year.entry(year).or_default() += 1;
             let title = films
                 .get(&log.film_id)
                 .map_or_else(|| log.title.clone(), |film| film.title.clone());
@@ -966,8 +990,9 @@ impl StatsAccumulator {
                 *self.by_decade.entry(format!("{decade}s")).or_default() += 1;
             }
         }
-        *self.by_year.entry(log.watched_at.year()).or_default() += 1;
-        *self.by_month.entry(log.watched_at.month()).or_default() += 1;
+        let (year, month) = utc_year_month(log.watched_at);
+        *self.by_year.entry(year).or_default() += 1;
+        *self.by_month.entry(month).or_default() += 1;
         count_format(
             log.format.as_ref(),
             &mut self.by_family,
@@ -987,8 +1012,10 @@ impl StatsAccumulator {
             .by_month
             .into_iter()
             .map(|(month, count)| MonthViewings {
-                month: NaiveDate::from_ymd_opt(2000, month, 1)
-                    .map_or_else(|| month.to_string(), |date| date.format("%B").to_string()),
+                month: MONTH_NAMES
+                    .get(usize::try_from(month).unwrap_or(0).saturating_sub(1))
+                    .copied()
+                    .map_or_else(|| month.to_string(), str::to_owned),
                 count,
             })
             .collect();
@@ -1181,8 +1208,7 @@ fn film_from_raw(raw: RawFilmRow) -> Result<FilmMetadata, Error> {
         metadata_refreshed_at: raw
             .metadata_refreshed_at
             .as_deref()
-            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-            .map(|d| d.with_timezone(&Utc)),
+            .and_then(|s| s.parse::<Timestamp>().ok()),
     })
 }
 
@@ -1251,7 +1277,7 @@ fn film_params(
         i64::from(film.favorite).into(),
         i64::from(film.watchlisted).into(),
         film.metadata_refreshed_at
-            .map(|d| d.to_rfc3339())
+            .map(|d| d.to_string())
             .map_or(rusqlite::types::Value::Null, Into::into),
         created_at.to_owned().into(),
     ])
@@ -1349,7 +1375,7 @@ fn upsert_film_row(conn: &Connection, film: &FilmMetadata) -> Result<usize, Erro
     );
     let created_at = film
         .metadata_refreshed_at
-        .map_or_else(|| Utc::now().to_rfc3339(), |d| d.to_rfc3339());
+        .map_or_else(|| Timestamp::now().to_string(), |d| d.to_string());
     let values = film_params(film, &created_at)?;
     Ok(conn.execute(&sql, rusqlite::params_from_iter(values))?)
 }
@@ -1408,9 +1434,9 @@ pub struct Stats {
     /// Rewatch viewings by UTC calendar year, ascending.
     pub rewatches_by_year: BTreeMap<i32, usize>,
     /// First viewing instant in the selected range, if any.
-    pub first_viewed_at: Option<DateTime<Utc>>,
+    pub first_viewed_at: Option<Timestamp>,
     /// Most recent viewing instant in the selected range, if any.
-    pub last_viewed_at: Option<DateTime<Utc>>,
+    pub last_viewed_at: Option<Timestamp>,
 }
 
 /// A film and how many repeat viewings it had in a statistics range.
@@ -1479,7 +1505,17 @@ mod tests {
         ScreenClass, Venue, WatchLog,
     };
     use crate::error::Error;
-    use chrono::{NaiveDate, Utc};
+    use jiff::{Timestamp, civil::Date, tz::TimeZone};
+
+    /// A UTC civil datetime for tests: `y-month-day hour:00`.
+    fn at_utc(y: i32, month: i8, day: i8, hour: i8) -> Timestamp {
+        Date::new(i16::try_from(y).unwrap(), month, day)
+            .unwrap()
+            .at(hour, 0, 0, 0)
+            .to_zoned_datetime(TimeZone::UTC)
+            .unwrap()
+            .timestamp()
+    }
 
     /// A valid log for tests: a [`WatchLog::now`] with a format attached,
     /// matching the venue.
@@ -1590,18 +1626,12 @@ mod tests {
         store
             .upsert_film(&test_film(b.clone(), "Film B", &["Drama"], 120))
             .unwrap();
-        let insert = |mut log: WatchLog, at: chrono::DateTime<Utc>, rating: Option<Rating>| {
+        let insert = |mut log: WatchLog, at: Timestamp, rating: Option<Rating>| {
             log.watched_at = at;
             log.rating = rating;
             store.insert(log).unwrap();
         };
-        let at = |y: i32| {
-            NaiveDate::from_ymd_opt(y, 6, 1)
-                .unwrap()
-                .and_hms_opt(12, 0, 0)
-                .unwrap()
-                .and_utc()
-        };
+        let at = |y: i32| at_utc(y, 6, 1, 12);
         insert(
             test_log(a.clone(), "Film A", Venue::Theatre),
             at(2020),
@@ -1677,11 +1707,7 @@ mod tests {
         let a = FilmId::Imdb("tt0000001".into());
         let b = FilmId::Imdb("tt0000002".into());
         let insert = |mut log: WatchLog, year: i32| {
-            log.watched_at = NaiveDate::from_ymd_opt(year, 6, 1)
-                .unwrap()
-                .and_hms_opt(12, 0, 0)
-                .unwrap()
-                .and_utc();
+            log.watched_at = at_utc(year, 6, 1, 12);
             store.insert(log).unwrap();
         };
         insert(test_log(a.clone(), "Film A", Venue::Theatre), 2020);
@@ -1739,13 +1765,7 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         let a = FilmId::Imdb("tt0000001".into());
         let b = FilmId::Imdb("tt0000002".into());
-        let at = |y: i32| {
-            NaiveDate::from_ymd_opt(y, 6, 1)
-                .unwrap()
-                .and_hms_opt(12, 0, 0)
-                .unwrap()
-                .and_utc()
-        };
+        let at = |y: i32| at_utc(y, 6, 1, 12);
         let insert = |mut log: WatchLog, year: i32| {
             log.watched_at = at(year);
             store.insert(log).unwrap();
@@ -1811,13 +1831,9 @@ mod tests {
     fn stats_aggregate_months_across_years_in_calendar_order() {
         let store = Store::open_in_memory().unwrap();
         let film = FilmId::Imdb("tt0000001".into());
-        let insert = |log: WatchLog, year: i32, month: u32| {
+        let insert = |log: WatchLog, year: i32, month: u8| {
             let mut log = log;
-            log.watched_at = NaiveDate::from_ymd_opt(year, month, 1)
-                .unwrap()
-                .and_hms_opt(12, 0, 0)
-                .unwrap()
-                .and_utc();
+            log.watched_at = at_utc(year, i8::try_from(month).unwrap(), 1, 12);
             store.insert(log).unwrap();
         };
         insert(test_log(film.clone(), "Film", Venue::Home), 2022, 1);

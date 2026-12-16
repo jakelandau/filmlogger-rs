@@ -86,4 +86,76 @@ fun OptionField(
     }
 }
 
+/**
+ * A labelled dropdown selector with non-selectable section headers. `groups`
+ * holds `(group label, options)` in display order, and each option is a
+ * `(key, label)` pair.
+ */
+@Composable
+fun GroupedOptionField(
+    label: String,
+    value: String,
+    groups: List<Pair<String, List<Pair<String, String>>>>,
+    modifier: Modifier = Modifier,
+    onSelect: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val current = groups.asSequence()
+        .flatMap { it.second.asSequence() }
+        .firstOrNull { it.first == value }
+        ?.second
+        ?: value
+    Column(
+        modifier = modifier.fillMaxWidth().padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.Start,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable { expanded = true }
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = current,
+                modifier = Modifier.weight(1f).padding(horizontal = 14.dp),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                "▾",
+                modifier = Modifier.padding(horizontal = 14.dp),
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            for ((groupLabel, options) in groups) {
+                Text(
+                    groupLabel,
+                    modifier = Modifier
+                        .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 4.dp)
+                        .semantics { heading() },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                for ((key, text) in options) {
+                    DropdownMenuItem(
+                        text = { Text(text, style = MaterialTheme.typography.bodyLarge) },
+                        onClick = {
+                            expanded = false
+                            if (key != value) onSelect(key)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
 

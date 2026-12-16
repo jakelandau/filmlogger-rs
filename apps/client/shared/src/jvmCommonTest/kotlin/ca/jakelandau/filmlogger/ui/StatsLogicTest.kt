@@ -48,6 +48,7 @@ class StatsLogicTest {
         viewingsByMonth = months,
         viewingsByProjectionFamily = emptyList(),
         viewingsByMedium = emptyList(),
+        viewingsByHomeGroup = emptyList(),
         viewingsByFlag = emptyList(),
         ratings = RatingCounts(0u, 0u, 0u),
         viewingsByGenre = emptyList(),
@@ -157,6 +158,46 @@ class StatsLogicTest {
         assertEquals(38, percentOf(48, 128))
         assertEquals(0, percentOf(3, 0))
         assertEquals("48 · 38%", shareLabel(48, 128))
+    }
+
+    @Test
+    fun homeFormatsGroupByCatalogOrderWithCoreTotalsAndOtherFallback() {
+        val rows = groupHomeFormats(
+            media = listOf(
+                "vhs" to 2,
+                "bluray" to 5,
+                "dvd" to 3,
+                "streaming" to 4,
+                "reel" to 1,
+            ),
+            mediumGroups = mapOf(
+                "vhs" to "tape",
+                "bluray" to "disc",
+                "dvd" to "disc",
+                "streaming" to "digital_broadcast",
+            ),
+            groupLabels = listOf(
+                "disc" to "Disc",
+                "tape" to "Tape",
+                "digital_broadcast" to "Digital & broadcast",
+            ),
+            groupTotals = mapOf("disc" to 8, "tape" to 2, "other" to 1),
+            mediumLabels = mapOf(
+                "vhs" to "VHS",
+                "bluray" to "Blu-ray",
+                "dvd" to "DVD",
+                "streaming" to "Streaming",
+            ),
+        )
+        assertEquals(
+            listOf("disc", "tape", "digital_broadcast", "other"),
+            rows.map { it.key },
+        )
+        assertEquals(listOf("Blu-ray" to 5, "DVD" to 3), rows[0].entries)
+        assertEquals(8, rows[0].total)
+        assertEquals("Other", rows[3].label)
+        assertEquals(listOf("reel" to 1), rows[3].entries)
+        assertEquals(4, rows[2].total)
     }
 
     @Test

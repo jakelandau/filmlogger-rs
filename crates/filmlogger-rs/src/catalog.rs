@@ -30,6 +30,17 @@ impl FormatOption {
     }
 }
 
+/// One built-in home release medium and its catalog group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HomeMediumOption {
+    /// The stable medium key.
+    pub key: String,
+    /// The human-readable label.
+    pub label: String,
+    /// The selection group key from [`FormatCatalog::medium_groups`].
+    pub group: String,
+}
+
 /// One legal projection × technology × auditorium combination.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FormatLegality {
@@ -65,8 +76,10 @@ pub struct FormatCatalog {
     pub technologies: BTreeMap<String, Vec<FormatOption>>,
     /// The auditoria legal for each family key.
     pub screens: BTreeMap<String, Vec<FormatOption>>,
-    /// The home release mediums.
-    pub mediums: Vec<FormatOption>,
+    /// The home release mediums, with their selection group.
+    pub mediums: Vec<HomeMediumOption>,
+    /// The home selection groups, in display order.
+    pub medium_groups: Vec<FormatOption>,
     /// The presentation flags.
     pub flag_labels: Vec<FormatOption>,
     /// Every legal projection × technology × auditorium combination.
@@ -151,13 +164,47 @@ impl HomeMedium {
             HomeMedium::BluRay3D => "bluray_3d",
             HomeMedium::UhdBluRay => "uhd_bluray",
             HomeMedium::LaserDisc => "laserdisc",
+            HomeMedium::Vcd => "vcd",
+            HomeMedium::Umd => "umd",
+            HomeMedium::Vhs => "vhs",
+            HomeMedium::Betamax => "betamax",
+            HomeMedium::DTheatre => "d_theatre",
             HomeMedium::Streaming => "streaming",
+            HomeMedium::DigitalPurchase => "digital_purchase",
             HomeMedium::Broadcast => "broadcast",
             HomeMedium::Telecine => "telecine",
             HomeMedium::Custom(id) => id,
         }
     }
+
+    /// The selection group key for this medium. Custom values use `"other"`.
+    #[must_use]
+    pub fn group_key(&self) -> &'static str {
+        match self {
+            HomeMedium::Dvd
+            | HomeMedium::HdDvd
+            | HomeMedium::BluRay
+            | HomeMedium::BluRay3D
+            | HomeMedium::UhdBluRay
+            | HomeMedium::LaserDisc
+            | HomeMedium::Vcd
+            | HomeMedium::Umd => "disc",
+            HomeMedium::Vhs | HomeMedium::Betamax | HomeMedium::DTheatre => "tape",
+            HomeMedium::Streaming
+            | HomeMedium::DigitalPurchase
+            | HomeMedium::Broadcast
+            | HomeMedium::Telecine => "digital_broadcast",
+            HomeMedium::Custom(_) => "other",
+        }
+    }
 }
+
+/// The home selection groups, in display order.
+const HOME_GROUPS: [(&str, &str); 3] = [
+    ("disc", "Disc"),
+    ("tape", "Tape"),
+    ("digital_broadcast", "Digital & broadcast"),
+];
 
 impl Projection {
     /// The family key: `dci`, `imax`, or `film`.
@@ -328,7 +375,15 @@ pub fn format_catalog() -> FormatCatalog {
         screens: screens_map,
         mediums: home_mediums()
             .iter()
-            .map(|medium| FormatOption::new(medium.key(), &medium_label(medium)))
+            .map(|medium| HomeMediumOption {
+                key: medium.key().to_owned(),
+                label: medium_label(medium),
+                group: medium.group_key().to_owned(),
+            })
+            .collect(),
+        medium_groups: HOME_GROUPS
+            .iter()
+            .map(|(key, label)| FormatOption::new(key, label))
             .collect(),
         flag_labels: vec![
             FormatOption::new("three_d", "3D"),
@@ -341,18 +396,33 @@ pub fn format_catalog() -> FormatCatalog {
 }
 
 /// The built-in home release mediums, in display order.
-fn home_mediums() -> [HomeMedium; 9] {
-    [
+fn home_mediums() -> Vec<HomeMedium> {
+    vec![
         HomeMedium::Dvd,
         HomeMedium::HdDvd,
         HomeMedium::BluRay,
         HomeMedium::BluRay3D,
         HomeMedium::UhdBluRay,
         HomeMedium::LaserDisc,
+        HomeMedium::Vcd,
+        HomeMedium::Umd,
+        HomeMedium::Betamax,
+        HomeMedium::Vhs,
+        HomeMedium::DTheatre,
         HomeMedium::Streaming,
+        HomeMedium::DigitalPurchase,
         HomeMedium::Broadcast,
         HomeMedium::Telecine,
     ]
+}
+
+/// The selection group for a stored home medium key, with `"other"` for custom
+/// values that do not match a built-in key.
+pub(crate) fn home_medium_group_for_key(key: &str) -> &'static str {
+    home_mediums()
+        .iter()
+        .find(|medium| medium.key() == key)
+        .map_or("other", HomeMedium::group_key)
 }
 
 /// The flag rules for every built-in home medium.
@@ -436,12 +506,37 @@ fn medium_label(medium: &HomeMedium) -> String {
         HomeMedium::BluRay3D => "3D Blu-ray",
         HomeMedium::UhdBluRay => "4K Ultra HD Blu-ray",
         HomeMedium::LaserDisc => "LaserDisc",
+        HomeMedium::Vcd => "VCD",
+        HomeMedium::Umd => "UMD",
+        HomeMedium::Vhs => "VHS",
+        HomeMedium::Betamax => "Betamax",
+        HomeMedium::DTheatre => "D-Theatre",
         HomeMedium::Streaming => "Streaming",
+        HomeMedium::DigitalPurchase => "Digital purchase",
         HomeMedium::Broadcast => "Broadcast",
         HomeMedium::Telecine => "Telecine",
         HomeMedium::Custom(id) => id,
     }
     .to_owned()
+}
+
+/// The short log-card badge for a home medium.
+fn medium_badge_label(medium: &HomeMedium) -> &'static str {
+    match medium {
+        HomeMedium::Dvd
+        | HomeMedium::HdDvd
+        | HomeMedium::BluRay
+        | HomeMedium::BluRay3D
+        | HomeMedium::UhdBluRay
+        | HomeMedium::LaserDisc
+        | HomeMedium::Vcd
+        | HomeMedium::Umd => "DISC",
+        HomeMedium::Vhs | HomeMedium::Betamax | HomeMedium::DTheatre => "TAPE",
+        HomeMedium::Streaming | HomeMedium::DigitalPurchase => "DIGITAL",
+        HomeMedium::Broadcast => "BROADCAST",
+        HomeMedium::Telecine => "TELECINE",
+        HomeMedium::Custom(_) => "HOME",
+    }
 }
 
 impl Format {
@@ -457,11 +552,28 @@ impl Format {
             Format::Home { medium, .. } => medium_label(medium),
         }
     }
+
+    /// The short badge shown before a log card's format summary.
+    ///
+    /// Theatre viewings use the projection family; home viewings use the
+    /// medium category (`DISC`, `TAPE`, `DIGITAL`, `BROADCAST`, `TELECINE`),
+    /// with `HOME` for unknown legacy custom media.
+    #[must_use]
+    pub fn badge_label(&self) -> &'static str {
+        match self {
+            Format::Theatre { projection, .. } => match projection {
+                Projection::Dci(_) => "DCI",
+                Projection::Imax(_) => "IMAX",
+                Projection::Film(_) => "FILM",
+            },
+            Format::Home { medium, .. } => medium_badge_label(medium),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::format_catalog;
+    use super::{format_catalog, home_mediums};
     use crate::domain::{Dci, Film, Flag, Format, HomeMedium, Imax, Projection, ScreenClass};
     use crate::error::Error;
 
@@ -705,6 +817,126 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn home_mediums_are_grouped_and_new_formats_are_present() {
+        let catalog = format_catalog();
+        let groups: Vec<(&str, &str)> = catalog
+            .medium_groups
+            .iter()
+            .map(|group| (group.key.as_str(), group.label.as_str()))
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                ("disc", "Disc"),
+                ("tape", "Tape"),
+                ("digital_broadcast", "Digital & broadcast")
+            ]
+        );
+        let by_key = |key: &str| {
+            catalog
+                .mediums
+                .iter()
+                .find(|medium| medium.key == key)
+                .unwrap()
+        };
+        for (key, label, group) in [
+            ("vcd", "VCD", "disc"),
+            ("umd", "UMD", "disc"),
+            ("vhs", "VHS", "tape"),
+            ("betamax", "Betamax", "tape"),
+            ("d_theatre", "D-Theatre", "tape"),
+            ("digital_purchase", "Digital purchase", "digital_broadcast"),
+        ] {
+            let medium = by_key(key);
+            assert_eq!(medium.label, label);
+            assert_eq!(medium.group, group);
+        }
+        for medium in &catalog.mediums {
+            assert!(catalog.medium_groups.iter().any(|g| g.key == medium.group));
+        }
+        let mut keys: Vec<&str> = catalog.mediums.iter().map(|m| m.key.as_str()).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), catalog.mediums.len());
+    }
+
+    #[test]
+    fn home_medium_keys_roundtrip_through_json() {
+        for medium in home_mediums() {
+            let encoded = serde_json::to_string(&medium).unwrap();
+            let decoded: HomeMedium = serde_json::from_str(&encoded).unwrap();
+            assert_eq!(decoded, medium, "roundtrip failed for {encoded}");
+        }
+    }
+
+    #[test]
+    fn home_badges_distinguish_log_card_categories() {
+        let badge = |medium| {
+            Format::Home {
+                medium,
+                three_d: false,
+                hfr: false,
+            }
+            .badge_label()
+        };
+        for medium in [
+            HomeMedium::Dvd,
+            HomeMedium::HdDvd,
+            HomeMedium::BluRay,
+            HomeMedium::BluRay3D,
+            HomeMedium::UhdBluRay,
+            HomeMedium::LaserDisc,
+            HomeMedium::Vcd,
+            HomeMedium::Umd,
+        ] {
+            assert_eq!(badge(medium), "DISC");
+        }
+        for medium in [HomeMedium::Vhs, HomeMedium::Betamax, HomeMedium::DTheatre] {
+            assert_eq!(badge(medium), "TAPE");
+        }
+        assert_eq!(badge(HomeMedium::Streaming), "DIGITAL");
+        assert_eq!(badge(HomeMedium::DigitalPurchase), "DIGITAL");
+        assert_eq!(badge(HomeMedium::Broadcast), "BROADCAST");
+        assert_eq!(badge(HomeMedium::Telecine), "TELECINE");
+        assert_eq!(badge(HomeMedium::Custom("Reel".into())), "HOME");
+        assert_eq!(
+            format_for("dci", "4k_laser", "plf", false, false, false).badge_label(),
+            "DCI"
+        );
+        assert_eq!(
+            format_for("imax", "4k_dual_laser", "imax_class", false, false, false).badge_label(),
+            "IMAX"
+        );
+        assert_eq!(
+            format_for("film", "35mm", "regular", false, false, false).badge_label(),
+            "FILM"
+        );
+    }
+
+    #[test]
+    fn new_home_mediums_allow_no_presentation_flags() {
+        let catalog = format_catalog();
+        for key in [
+            "vcd",
+            "umd",
+            "vhs",
+            "betamax",
+            "d_theatre",
+            "digital_purchase",
+        ] {
+            let row = catalog
+                .home_legal
+                .iter()
+                .find(|row| row.medium == key)
+                .unwrap();
+            assert!(
+                row.allowed_flags.is_empty() && row.forced_flags.is_empty(),
+                "{key} should not allow presentation flags"
+            );
+        }
     }
 
     #[test]

@@ -221,3 +221,51 @@ internal fun statsSpanLabel(
     val last = formatMonthYear(lastViewedAt) ?: return first
     return if (first == last) first else "$first – $last"
 }
+
+/** One catalog group of home media shown in the Stats "Home media" section. */
+internal data class HomeFormatGroupRow(
+    val key: String,
+    val label: String,
+    val total: Int,
+    val entries: List<Pair<String, Int>>,
+)
+
+/**
+ * Group home medium counts by their catalog group. Group totals come from the
+ * core when available; unknown legacy custom media fall under Other.
+ */
+internal fun groupHomeFormats(
+    media: List<Pair<String, Int>>,
+    mediumGroups: Map<String, String>,
+    groupLabels: List<Pair<String, String>>,
+    groupTotals: Map<String, Int>,
+    mediumLabels: Map<String, String>,
+): List<HomeFormatGroupRow> {
+    val entriesByGroup = mutableMapOf<String, MutableList<Pair<String, Int>>>()
+    for ((key, count) in media) {
+        if (count <= 0) continue
+        val group = mediumGroups[key] ?: "other"
+        entriesByGroup.getOrPut(group) { mutableListOf() }
+            .add((mediumLabels[key] ?: key) to count)
+    }
+    val definitions = groupLabels.toMutableList()
+    for (key in entriesByGroup.keys + groupTotals.keys) {
+        if (definitions.none { it.first == key }) {
+            definitions.add(key to if (key == "other") "Other" else key)
+        }
+    }
+    return definitions.mapNotNull { (key, label) ->
+        val entries = entriesByGroup[key].orEmpty()
+            .sortedWith(
+                compareByDescending<Pair<String, Int>> { it.second }
+                    .thenBy { it.first.lowercase() }
+                    .thenBy { it.first },
+            )
+        val total = groupTotals[key] ?: entries.sumOf { it.second }
+        if (total <= 0 && entries.isEmpty()) {
+            null
+        } else {
+            HomeFormatGroupRow(key, label, total, entries)
+        }
+    }
+}

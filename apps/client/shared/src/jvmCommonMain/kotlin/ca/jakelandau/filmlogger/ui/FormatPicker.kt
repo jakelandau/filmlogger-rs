@@ -24,7 +24,9 @@ import uniffi.filmlogger_rs_ffi.Format
 import uniffi.filmlogger_rs_ffi.FormatCatalog
 import uniffi.filmlogger_rs_ffi.FormatGroup
 import uniffi.filmlogger_rs_ffi.FormatLegality
+import uniffi.filmlogger_rs_ffi.FormatOption
 import uniffi.filmlogger_rs_ffi.FormatParts
+import uniffi.filmlogger_rs_ffi.HomeMediumOption
 import uniffi.filmlogger_rs_ffi.Venue
 import uniffi.filmlogger_rs_ffi.formatFromParts
 import uniffi.filmlogger_rs_ffi.formatParts
@@ -46,6 +48,27 @@ private fun withLegacy(
     } else {
         options
     }
+
+/**
+ * Group the home release mediums for the grouped dropdown. A legacy custom
+ * medium is appended under Custom when the current selection uses it.
+ */
+internal fun groupedMediumOptions(
+    mediums: List<HomeMediumOption>,
+    groups: List<FormatOption>,
+    selectedKey: String,
+    selectedCustom: String,
+): List<Pair<String, List<Pair<String, String>>>> = buildList {
+    for (group in groups) {
+        val options = mediums.filter { it.group == group.key }.map { it.key to it.label }
+        if (options.isNotEmpty()) add(group.label to options)
+    }
+    if (selectedKey == "custom" && selectedCustom.isNotBlank() &&
+        mediums.none { it.key == "custom" }
+    ) {
+        add("Custom" to listOf("custom" to selectedCustom))
+    }
+}
 
 private fun legalityOf(catalog: FormatCatalog, parts: FormatParts): FormatLegality? =
     catalog.legal.firstOrNull {
@@ -123,10 +146,15 @@ fun FormatPicker(
 
     Column(Modifier.fillMaxWidth()) {
         if (venue == Venue.HOME) {
-            OptionField(
+            GroupedOptionField(
                 "Release medium",
                 parts.medium,
-                withLegacy(catalog.mediums.map { it.key to it.label }, parts.medium, parts.mediumCustom),
+                groupedMediumOptions(
+                    catalog.mediums,
+                    catalog.mediumGroups,
+                    parts.medium,
+                    parts.mediumCustom,
+                ),
             ) { key ->
                 update(parts.copy(medium = key, mediumCustom = if (key == "custom") parts.mediumCustom else ""))
             }

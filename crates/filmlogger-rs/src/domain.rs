@@ -446,9 +446,27 @@ pub enum HomeMedium {
     /// `LaserDisc`.
     #[serde(rename = "laserdisc")]
     LaserDisc,
+    /// Video CD.
+    #[serde(rename = "vcd")]
+    Vcd,
+    /// Universal Media Disc.
+    #[serde(rename = "umd")]
+    Umd,
+    /// VHS videotape.
+    #[serde(rename = "vhs")]
+    Vhs,
+    /// Betamax videotape.
+    #[serde(rename = "betamax")]
+    Betamax,
+    /// D-Theatre prerecorded D-VHS videotape.
+    #[serde(rename = "d_theatre")]
+    DTheatre,
     /// Streaming.
     #[serde(rename = "streaming")]
     Streaming,
+    /// Purchased or owned digital library.
+    #[serde(rename = "digital_purchase")]
+    DigitalPurchase,
     /// Linear television broadcast.
     #[serde(rename = "broadcast")]
     Broadcast,

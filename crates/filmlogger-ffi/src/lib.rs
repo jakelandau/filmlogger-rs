@@ -541,6 +541,14 @@ pub fn format_from_parts(parts: FormatParts, venue: Venue) -> Format {
     convert::format_from_parts(&parts, venue)
 }
 
+/// The short log-card badge for a stored format (`DCI`, `IMAX`, `FILM`,
+/// `DISC`, `TAPE`, `DIGITAL`, `BROADCAST`, `TELECINE`, or `HOME` fallback).
+#[must_use]
+#[uniffi::export]
+pub fn format_badge(format: Option<Format>) -> Option<String> {
+    format.map(|format| filmlogger_rs::Format::from(format).badge_label().to_owned())
+}
+
 /// Parse a canonical film key (`tt0137523` / `tmdb:550`).
 ///
 /// # Errors

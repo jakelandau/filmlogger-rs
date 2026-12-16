@@ -160,8 +160,20 @@ pub enum HomeMedium {
     UhdBluRay,
     /// `LaserDisc`.
     LaserDisc,
+    /// Video CD.
+    Vcd,
+    /// Universal Media Disc.
+    Umd,
+    /// VHS videotape.
+    Vhs,
+    /// Betamax videotape.
+    Betamax,
+    /// D-Theatre prerecorded D-VHS videotape.
+    DTheatre,
     /// Streaming.
     Streaming,
+    /// Purchased or owned digital library.
+    DigitalPurchase,
     /// Linear television broadcast.
     Broadcast,
     /// Telecine: theatrical-quality video transfer.
@@ -402,6 +414,8 @@ pub struct Stats {
     pub viewings_by_projection_family: Vec<CountEntry>,
     /// Home viewings by release medium.
     pub viewings_by_medium: Vec<CountEntry>,
+    /// Home viewings by catalog medium group, plus `other` for custom media.
+    pub viewings_by_home_group: Vec<CountEntry>,
     /// Viewings per presentation flag: `three_d`, `hfr`, or `dbox`.
     pub viewings_by_flag: Vec<CountEntry>,
     /// Viewings per rating (up, down, and unrated).
@@ -680,6 +694,17 @@ pub struct FormatOption {
     pub label: String,
 }
 
+/// One home release medium and its selection group.
+#[derive(uniffi::Record, Clone, PartialEq, Eq, Debug)]
+pub struct HomeMediumOption {
+    /// The stable medium key.
+    pub key: String,
+    /// The human-readable label.
+    pub label: String,
+    /// The selection group key from [`FormatCatalog::medium_groups`].
+    pub group: String,
+}
+
 /// A named group of catalog options (a family's technologies or screens).
 #[derive(uniffi::Record, Clone, PartialEq, Eq, Debug)]
 pub struct FormatGroup {
@@ -724,8 +749,10 @@ pub struct FormatCatalog {
     pub technologies: Vec<FormatGroup>,
     /// The auditoria legal for each family.
     pub screens: Vec<FormatGroup>,
-    /// The home release mediums.
-    pub mediums: Vec<FormatOption>,
+    /// The home release mediums, with their selection group.
+    pub mediums: Vec<HomeMediumOption>,
+    /// The home selection groups, in display order.
+    pub medium_groups: Vec<FormatOption>,
     /// The presentation flags.
     pub flag_labels: Vec<FormatOption>,
     /// Every legal projection × technology × auditorium combination.

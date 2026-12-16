@@ -750,12 +750,20 @@ private fun ShareBarRows(entries: List<Pair<String, Int>>, total: Int) {
 @Composable
 private fun HowCard(stats: Stats, catalog: FormatCatalog) {
     val mediumLabels = catalog.mediums.associate { it.key to it.label }
+    val mediumGroups = catalog.mediums.associate { it.key to it.group }
+    val groupLabels = catalog.mediumGroups.map { it.key to it.label }
     val flagLabels = catalog.flagLabels.associate { it.key to it.label }
     val total = stats.totalViewings.toInt()
     val theatre = stats.viewingsByVenue.theatre.toInt()
     val home = stats.viewingsByVenue.home.toInt()
     val theatreFormats = sortedCounts(stats.viewingsByProjectionFamily) { familyLabel(it) }
-    val homeMedia = sortedCounts(stats.viewingsByMedium) { mediumLabels[it] ?: it }
+    val homeGroups = groupHomeFormats(
+        media = stats.viewingsByMedium.map { it.key to it.count.toInt() },
+        mediumGroups = mediumGroups,
+        groupLabels = groupLabels,
+        groupTotals = stats.viewingsByHomeGroup.associate { it.key to it.count.toInt() },
+        mediumLabels = mediumLabels,
+    )
     val flags = sortedCounts(stats.viewingsByFlag) { flagLabels[it] ?: it }
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.tertiary
@@ -776,10 +784,31 @@ private fun HowCard(stats: Stats, catalog: FormatCatalog) {
             GroupTitle("Theatre formats", "$theatre theatre viewings")
             ShareBarRows(theatreFormats, theatre)
         }
-        if (home > 0 && homeMedia.isNotEmpty()) {
+        if (home > 0 && homeGroups.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
             GroupTitle("Home media", "$home home viewings")
-            ShareBarRows(homeMedia, home)
+            for (group in homeGroups) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        group.label,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        shareLabel(group.total, home),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (group.entries.isNotEmpty()) {
+                    Spacer(Modifier.height(2.dp))
+                    ShareBarRows(group.entries, home)
+                }
+            }
         }
         if (flags.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))

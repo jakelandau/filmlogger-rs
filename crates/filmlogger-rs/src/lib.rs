@@ -12,7 +12,8 @@ pub mod store;
 pub mod tmdb;
 
 pub use catalog::{
-    FormatCatalog, FormatLegality, FormatOption, HomeFormatLegality, format_catalog,
+    FormatCatalog, FormatLegality, FormatOption, HomeFormatLegality, HomeMediumOption,
+    format_catalog,
 };
 pub use domain::{
     CastMember, Certifications, Collection, CollectionPart, CollectionRef, Dci, Film, FilmId,

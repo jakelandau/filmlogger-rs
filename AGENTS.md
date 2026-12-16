@@ -163,8 +163,12 @@ it is not a second app-facing API.
     the slim `LibraryFilm` projection (the eight fields the Films tab and
     collection cards render); `FilmMetadata` is the full metadata path used by
     a film page. The FFI crate owns the format-key mapping
-    (`format_parts` / `format_from_parts`) that the picker drives, so Kotlin
-    never hard-codes a catalog key.
+    (`format_parts` / `format_from_parts`) and the short log-card category label
+    (`format_badge`) that the picker and cards drive, so Kotlin never
+    hard-codes a catalog key. Home-medium selection groups
+    (`FormatCatalog::medium_groups`, `HomeMediumOption::group`) and the Stats
+    `viewings_by_home_group` totals also come from the core catalog; custom
+    media group as `other`.
 13. Generated bindings are build output, not source:
     `apps/client/shared/build/generated/uniffi/` is gitignored and produced by
     the `generateUniffiBindings` Gradle task (host debug cdylib plus the

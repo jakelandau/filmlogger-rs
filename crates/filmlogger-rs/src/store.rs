@@ -19,6 +19,7 @@ use rusqlite::backup::Backup;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::Serialize;
 
+use crate::catalog::home_medium_group_for_key;
 use crate::domain::{
     Certifications, FilmId, FilmListEntry, FilmMetadata, Format, Genre, LibraryFilm, Rating,
     Settings, UpdateChannel, Venue, WatchLog,
@@ -976,6 +977,12 @@ impl StatsAccumulator {
     }
 
     fn finish(self) -> Stats {
+        let mut by_home_group: BTreeMap<String, usize> = BTreeMap::new();
+        for (key, count) in &self.by_medium {
+            *by_home_group
+                .entry(home_medium_group_for_key(key).to_owned())
+                .or_default() += count;
+        }
         let viewings_by_month = self
             .by_month
             .into_iter()
@@ -1010,6 +1017,7 @@ impl StatsAccumulator {
             viewings_by_month,
             viewings_by_projection_family: self.by_family,
             viewings_by_medium: self.by_medium,
+            viewings_by_home_group: by_home_group,
             viewings_by_flag: self.by_flag,
             ratings: self.ratings,
             viewings_by_genre: self.by_genre,
@@ -1364,6 +1372,9 @@ pub struct Stats {
     pub viewings_by_projection_family: BTreeMap<String, usize>,
     /// Home viewings by release medium.
     pub viewings_by_medium: BTreeMap<String, usize>,
+    /// Home viewings by catalog medium group (`disc`, `tape`,
+    /// `digital_broadcast`, or `other` for custom media).
+    pub viewings_by_home_group: BTreeMap<String, usize>,
     /// Viewings per presentation flag: `three_d`, `hfr`, or `dbox`.
     pub viewings_by_flag: BTreeMap<String, usize>,
     /// Viewings per rating (up and down).
@@ -1615,6 +1626,8 @@ mod tests {
         assert_eq!(stats.total_runtime_minutes, 320);
         assert_eq!(stats.runtime_known_viewings, 3);
         assert_eq!(stats.viewings_with_genre_data, 3);
+        assert_eq!(stats.viewings_by_home_group.get("disc"), Some(&2));
+        assert_eq!(stats.viewings_by_home_group.get("tape"), None);
         assert_eq!(stats.first_viewed_at, Some(at(2020)));
         assert_eq!(stats.last_viewed_at, Some(at(2022)));
         assert_eq!(
@@ -1871,5 +1884,34 @@ mod tests {
         expected.insert("15".to_owned(), 1);
         expected.insert("Not rated".to_owned(), 2);
         assert_eq!(gb.films_by_certification, expected);
+    }
+
+    #[test]
+    fn stats_home_groups_follow_stored_medium_keys() {
+        let store = Store::open_in_memory().unwrap();
+        let film = FilmId::Imdb("tt0000001".into());
+        // A legacy custom value that now matches the built-in VHS key is
+        // labelled VHS and belongs in the Tape group, like the built-in.
+        let mut legacy_vhs = test_log(film.clone(), "Film", Venue::Home);
+        legacy_vhs.format = Some(Format::Home {
+            medium: HomeMedium::Custom("vhs".into()),
+            three_d: false,
+            hfr: false,
+        });
+        store.insert(legacy_vhs).unwrap();
+        let mut vcd = test_log(film, "Film", Venue::Home);
+        vcd.format = Some(Format::Home {
+            medium: HomeMedium::Vcd,
+            three_d: false,
+            hfr: false,
+        });
+        store.insert(vcd).unwrap();
+
+        let stats = store.stats().unwrap();
+        assert_eq!(stats.viewings_by_medium.get("vhs"), Some(&1));
+        assert_eq!(stats.viewings_by_medium.get("vcd"), Some(&1));
+        assert_eq!(stats.viewings_by_home_group.get("tape"), Some(&1));
+        assert_eq!(stats.viewings_by_home_group.get("disc"), Some(&1));
+        assert_eq!(stats.viewings_by_home_group.get("other"), None);
     }
 }

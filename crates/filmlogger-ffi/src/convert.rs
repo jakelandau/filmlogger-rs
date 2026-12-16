@@ -6,10 +6,10 @@ use crate::types::{
     CastMember, Certification, Certifications, Collection, CollectionPart, CollectionRef,
     CountEntry, Dci, Film, FilmId, FilmListEntry, FilmMetadata, FilmPage, FilmStats, Format,
     FormatCatalog, FormatGroup, FormatLegality, FormatOption, FormatParts, Genre,
-    HomeFormatLegality, HomeMedium, Imax, LibraryFilm, LoggerError, Movie, MovieSummary,
-    NewLogDetails, Projection, Rating, RatingBoard, RatingCounts, RewatchedFilm, ScreenClass,
-    SearchPage, Settings, Stats, StatsScope, UpdateChannel, Venue, VenueCounts, WatchLog,
-    YearCount,
+    HomeFormatLegality, HomeMedium, HomeMediumOption, Imax, LibraryFilm, LoggerError, Movie,
+    MovieSummary, NewLogDetails, Projection, Rating, RatingBoard, RatingCounts, RewatchedFilm,
+    ScreenClass, SearchPage, Settings, Stats, StatsScope, UpdateChannel, Venue, VenueCounts,
+    WatchLog, YearCount,
 };
 use filmlogger_rs as core;
 
@@ -208,7 +208,13 @@ impl From<HomeMedium> for core::HomeMedium {
             HomeMedium::BluRay3D => core::HomeMedium::BluRay3D,
             HomeMedium::UhdBluRay => core::HomeMedium::UhdBluRay,
             HomeMedium::LaserDisc => core::HomeMedium::LaserDisc,
+            HomeMedium::Vcd => core::HomeMedium::Vcd,
+            HomeMedium::Umd => core::HomeMedium::Umd,
+            HomeMedium::Vhs => core::HomeMedium::Vhs,
+            HomeMedium::Betamax => core::HomeMedium::Betamax,
+            HomeMedium::DTheatre => core::HomeMedium::DTheatre,
             HomeMedium::Streaming => core::HomeMedium::Streaming,
+            HomeMedium::DigitalPurchase => core::HomeMedium::DigitalPurchase,
             HomeMedium::Broadcast => core::HomeMedium::Broadcast,
             HomeMedium::Telecine => core::HomeMedium::Telecine,
             HomeMedium::Custom { id } => core::HomeMedium::Custom(id),
@@ -225,7 +231,13 @@ impl From<core::HomeMedium> for HomeMedium {
             core::HomeMedium::BluRay3D => HomeMedium::BluRay3D,
             core::HomeMedium::UhdBluRay => HomeMedium::UhdBluRay,
             core::HomeMedium::LaserDisc => HomeMedium::LaserDisc,
+            core::HomeMedium::Vcd => HomeMedium::Vcd,
+            core::HomeMedium::Umd => HomeMedium::Umd,
+            core::HomeMedium::Vhs => HomeMedium::Vhs,
+            core::HomeMedium::Betamax => HomeMedium::Betamax,
+            core::HomeMedium::DTheatre => HomeMedium::DTheatre,
             core::HomeMedium::Streaming => HomeMedium::Streaming,
+            core::HomeMedium::DigitalPurchase => HomeMedium::DigitalPurchase,
             core::HomeMedium::Broadcast => HomeMedium::Broadcast,
             core::HomeMedium::Telecine => HomeMedium::Telecine,
             core::HomeMedium::Custom(id) => HomeMedium::Custom { id },
@@ -408,7 +420,13 @@ fn medium_parts(medium: &HomeMedium) -> (String, String) {
         HomeMedium::BluRay3D => ("bluray_3d".to_owned(), String::new()),
         HomeMedium::UhdBluRay => ("uhd_bluray".to_owned(), String::new()),
         HomeMedium::LaserDisc => ("laserdisc".to_owned(), String::new()),
+        HomeMedium::Vcd => ("vcd".to_owned(), String::new()),
+        HomeMedium::Umd => ("umd".to_owned(), String::new()),
+        HomeMedium::Vhs => ("vhs".to_owned(), String::new()),
+        HomeMedium::Betamax => ("betamax".to_owned(), String::new()),
+        HomeMedium::DTheatre => ("d_theatre".to_owned(), String::new()),
         HomeMedium::Streaming => ("streaming".to_owned(), String::new()),
+        HomeMedium::DigitalPurchase => ("digital_purchase".to_owned(), String::new()),
         HomeMedium::Broadcast => ("broadcast".to_owned(), String::new()),
         HomeMedium::Telecine => ("telecine".to_owned(), String::new()),
         HomeMedium::Custom { id } => ("custom".to_owned(), id.clone()),
@@ -473,7 +491,13 @@ fn medium_from_key(key: &str, custom: &str) -> HomeMedium {
         k if k == core::HomeMedium::BluRay3D.key() => HomeMedium::BluRay3D,
         k if k == core::HomeMedium::UhdBluRay.key() => HomeMedium::UhdBluRay,
         k if k == core::HomeMedium::LaserDisc.key() => HomeMedium::LaserDisc,
+        k if k == core::HomeMedium::Vcd.key() => HomeMedium::Vcd,
+        k if k == core::HomeMedium::Umd.key() => HomeMedium::Umd,
+        k if k == core::HomeMedium::Vhs.key() => HomeMedium::Vhs,
+        k if k == core::HomeMedium::Betamax.key() => HomeMedium::Betamax,
+        k if k == core::HomeMedium::DTheatre.key() => HomeMedium::DTheatre,
         k if k == core::HomeMedium::Streaming.key() => HomeMedium::Streaming,
+        k if k == core::HomeMedium::DigitalPurchase.key() => HomeMedium::DigitalPurchase,
         k if k == core::HomeMedium::Broadcast.key() => HomeMedium::Broadcast,
         k if k == core::HomeMedium::Telecine.key() => HomeMedium::Telecine,
         _ => HomeMedium::Custom {
@@ -784,6 +808,7 @@ impl From<core::Stats> for Stats {
                 .collect(),
             viewings_by_projection_family: count_entries(s.viewings_by_projection_family),
             viewings_by_medium: count_entries(s.viewings_by_medium),
+            viewings_by_home_group: count_entries(s.viewings_by_home_group),
             viewings_by_flag: count_entries(s.viewings_by_flag),
             ratings: s.ratings.into(),
             viewings_by_genre: count_entries(s.viewings_by_genre),
@@ -1016,6 +1041,16 @@ impl From<core::FormatOption> for FormatOption {
     }
 }
 
+impl From<core::HomeMediumOption> for HomeMediumOption {
+    fn from(o: core::HomeMediumOption) -> Self {
+        Self {
+            key: o.key,
+            label: o.label,
+            group: o.group,
+        }
+    }
+}
+
 impl From<core::HomeFormatLegality> for HomeFormatLegality {
     fn from(l: core::HomeFormatLegality) -> Self {
         Self {
@@ -1058,6 +1093,7 @@ impl From<core::FormatCatalog> for FormatCatalog {
             technologies: format_groups(c.technologies),
             screens: format_groups(c.screens),
             mediums: c.mediums.into_iter().map(Into::into).collect(),
+            medium_groups: c.medium_groups.into_iter().map(Into::into).collect(),
             flag_labels: c.flag_labels.into_iter().map(Into::into).collect(),
             legal: c.legal.into_iter().map(Into::into).collect(),
             home_legal: c.home_legal.into_iter().map(Into::into).collect(),
@@ -1297,6 +1333,32 @@ mod tests {
         };
         let parts = format_parts(Some(home.clone()), Venue::Home);
         assert_eq!(format_from_parts(&parts, Venue::Home), home);
+    }
+
+    #[test]
+    fn format_badge_labels_home_and_theatre_formats() {
+        let badge = |medium| {
+            crate::format_badge(Some(Format::Home {
+                medium,
+                three_d: false,
+                hfr: false,
+            }))
+        };
+        assert_eq!(badge(HomeMedium::Umd), Some("DISC".to_owned()));
+        assert_eq!(badge(HomeMedium::Vhs), Some("TAPE".to_owned()));
+        assert_eq!(badge(HomeMedium::Betamax), Some("TAPE".to_owned()));
+        assert_eq!(badge(HomeMedium::DTheatre), Some("TAPE".to_owned()));
+        assert_eq!(
+            badge(HomeMedium::DigitalPurchase),
+            Some("DIGITAL".to_owned())
+        );
+        assert_eq!(badge(HomeMedium::Broadcast), Some("BROADCAST".to_owned()));
+        assert_eq!(badge(HomeMedium::Telecine), Some("TELECINE".to_owned()));
+        assert_eq!(
+            badge(HomeMedium::Custom { id: "reel".into() }),
+            Some("HOME".to_owned())
+        );
+        assert_eq!(crate::format_badge(None), None);
     }
 
     #[test]

@@ -82,6 +82,12 @@ example `## [0.1.0] - 2026-11-15`.
   release-year coverage counts, first/last viewing instants, seen-once versus
   rewatched film counts, release-decade and top-rewatched breakdowns, and
   per-year repeat viewings.
+- Built-in home formats VHS, Betamax, D-Theatre, VCD, UMD, and Digital purchase,
+  grouped in the picker under Disc, Tape, and Digital & broadcast.
+- Home cards on the Logs tab and film History now show a category badge (Disc,
+  Tape, Digital, Broadcast, or Telecine) instead of a generic Home badge.
+- Stats groups Home media under the same Disc / Tape / Digital & broadcast
+  sections with group totals and per-medium shares of home viewings.
 
 ### Changed
 

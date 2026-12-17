@@ -11,7 +11,7 @@
 //! (`watched_at_ms`, then row id), so deleting a viewing corrects the rest.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use jiff::{Timestamp, tz::TimeZone};
@@ -48,6 +48,9 @@ const MONTH_NAMES: [&str; 12] = [
 /// The schema version this build creates and understands.
 const SCHEMA_VERSION: i64 = 3;
 
+/// Number of pre-migration database backups kept alongside a file database.
+const MAX_MIGRATION_BACKUPS: usize = 3;
+
 /// The `films` columns, in [`RawFilmRow`] order.
 const FILM_COLUMNS: &str = "film_id, tmdb_id, imdb_id, title, original_title, \
      release_date, release_year, runtime_minutes, overview, tagline, \
@@ -64,17 +67,64 @@ pub struct Store {
 impl Store {
     /// Open (or create) a store at `path`, migrating the schema if needed.
     ///
+    /// Before upgrading an older schema, a consistent snapshot of the database
+    /// is written beside it with a `.bak-v<old>-<timestamp>` suffix using
+    /// SQLite's online backup API. The three newest migration backups are kept;
+    /// older ones are pruned after a successful open. If migration fails, the
+    /// returned error includes the backup path.
+    ///
     /// # Errors
     ///
-    /// Returns [`Error::Sqlite`] if the database cannot be opened or
-    /// migrated, or [`Error::SchemaTooNew`] if the database's schema version
-    /// is newer than this build understands.
+    /// Returns [`Error::Sqlite`] if the database cannot be opened, a
+    /// [`Error::MigrationBackupFailed`] error if the pre-migration snapshot
+    /// cannot be written, [`Error::MigrationFailed`] if a migration fails, or
+    /// [`Error::SchemaTooNew`] if the database's schema version is newer than
+    /// this build understands.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
+        let path = path.as_ref();
         let conn = Connection::open(path)?;
         configure(&conn)?;
         let store = Self { conn };
-        store.migrate()?;
+        let version: i64 = store
+            .conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if version > 0 && version < SCHEMA_VERSION {
+            let backup = store.backup_before_migration(path, version)?;
+            if let Err(error) = store.migrate() {
+                return Err(Error::MigrationFailed {
+                    backup,
+                    detail: error.to_string(),
+                });
+            }
+        } else {
+            store.migrate()?;
+        }
+        prune_migration_backups(path);
         Ok(store)
+    }
+
+    /// Snapshot an older-schema database before running migrations.
+    fn backup_before_migration(&self, path: &Path, version: i64) -> Result<PathBuf, Error> {
+        let backup_path = next_migration_backup_path(path, version);
+        let result = (|| -> Result<(), Error> {
+            let mut out = Connection::open(&backup_path)?;
+            let backup = Backup::new(&self.conn, &mut out)?;
+            backup.run_to_completion(100, Duration::from_millis(10), None)?;
+            drop(backup);
+            drop(out);
+            #[cfg(unix)]
+            set_private_file_permissions(&backup_path)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            let detail = error.to_string();
+            let _ = std::fs::remove_file(&backup_path);
+            return Err(Error::MigrationBackupFailed {
+                path: backup_path,
+                detail,
+            });
+        }
+        Ok(backup_path)
     }
 
     /// Open an in-memory store (for tests).
@@ -844,6 +894,68 @@ fn configure(conn: &Connection) -> Result<(), Error> {
     let _: String = conn.query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
+    Ok(())
+}
+
+/// Choose a unique pre-migration backup path beside `path`.
+fn next_migration_backup_path(path: &Path, version: i64) -> PathBuf {
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("watch_log.db");
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let timestamp = Timestamp::now().to_string().replace([':', '.'], "-");
+    let base = format!("{file_name}.bak-v{version}-{timestamp}");
+    let mut candidate = parent.join(&base);
+    let mut suffix = 1;
+    while candidate.exists() {
+        candidate = parent.join(format!("{base}-{suffix}"));
+        suffix += 1;
+    }
+    candidate
+}
+
+/// Remove all but the newest [`MAX_MIGRATION_BACKUPS`] backups for `path`.
+fn prune_migration_backups(path: &Path) {
+    let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+        return;
+    };
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let prefix = format!("{file_name}.bak-v");
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return;
+    };
+    let mut backups: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|candidate| {
+            candidate
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with(&prefix))
+        })
+        .collect();
+    backups.sort();
+    let remove_count = backups.len().saturating_sub(MAX_MIGRATION_BACKUPS);
+    for old in backups.into_iter().take(remove_count) {
+        let _ = std::fs::remove_file(old);
+    }
+}
+
+/// Set a backup file to owner-only permissions on Unix-like platforms.
+#[cfg(unix)]
+fn set_private_file_permissions(path: &Path) -> Result<(), Error> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut permissions = std::fs::metadata(path)?.permissions();
+    permissions.set_mode(0o600);
+    std::fs::set_permissions(path, permissions)?;
     Ok(())
 }
 

@@ -231,6 +231,9 @@ example `## [0.1.0] - 2026-11-15`.
   `HatScripts/circle-flags` source for all 52 country/region flags (with
   license text in `CIRCLE_FLAGS_LICENSE.md`), the project-authored not-rated
   placeholder, and the TMDB logo.
+- Pre-migration database backups: opening an older-schema database writes a
+  consistent SQLite backup beside it before migrating, keeps the three newest
+  backups, and reports the backup path if migration fails.
 - CI now enforces the Rust 1.89 MSRV, runs RustSec `cargo audit` with a
   documented build-only advisory exception, and uploads generated Rust/Gradle
   dependency and license reports as an artifact.

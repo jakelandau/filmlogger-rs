@@ -181,8 +181,12 @@ it is not a second app-facing API.
    change bumps it, adds a migration arm for every prior version, and adds a
    migration test using a versioned fixture in `tests/store.rs` (v1 and v2
    migrations are already covered). Never edit a shipped migration.
-   `Store::open` rejects newer schemas with `SchemaTooNew`. Export uses SQLite's
-   backup API; import validates `user_version` (1 through current) and
+   `Store::open` rejects newer schemas with `SchemaTooNew`. Before migrating an
+   older schema it writes a consistent backup beside the database via SQLite's
+   backup API (`<db>.bak-v<old>-<timestamp>`, owner-only on Unix), keeps the
+   three newest backups, and reports the backup path in `MigrationFailed` if the
+   migration errors; keep that coverage in `tests/store.rs`. Export uses
+   SQLite's backup API; import validates `user_version` (1 through current) and
    `PRAGMA integrity_check` before replacing live data; both reject the live
    database path. Do not replace these with file copies, and do not remove the
    `#[serde(default)]` compatibility fields from stored JSON documents.

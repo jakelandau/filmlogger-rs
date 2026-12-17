@@ -1171,6 +1171,18 @@ impl From<core::Error> for LoggerError {
             core::Error::FilmNotFound => LoggerError::FilmNotFound,
             core::Error::LogNotFound { id } => LoggerError::LogNotFound { id },
             core::Error::SchemaTooNew { version } => LoggerError::SchemaTooNew { version },
+            core::Error::MigrationBackupFailed { path, detail } => LoggerError::Database {
+                detail: format!(
+                    "could not create database backup at {}: {detail}",
+                    path.display()
+                ),
+            },
+            core::Error::MigrationFailed { backup, detail } => LoggerError::Database {
+                detail: format!(
+                    "database migration failed; a backup was saved at {}: {detail}",
+                    backup.display()
+                ),
+            },
             core::Error::NoCompiledApiKey => LoggerError::NoCompiledApiKey,
             core::Error::MissingFormat { venue } => LoggerError::MissingFormat {
                 venue: venue.into(),

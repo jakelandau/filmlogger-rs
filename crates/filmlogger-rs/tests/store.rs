@@ -1,6 +1,8 @@
 //! Integration tests for the SQLite store, using temp files where
 //! cross-instance behaviour (migration, export/import) is under test.
 
+use std::path::PathBuf;
+
 use filmlogger_rs::domain::{Dci, FilmId, Format, HomeMedium, Projection, ScreenClass};
 use filmlogger_rs::{
     CastMember, Certifications, CollectionRef, Error, FilmMetadata, Genre, Store, UpdateChannel,
@@ -435,6 +437,137 @@ fn migration_v2_drops_tags() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(version, 3);
+}
+
+#[test]
+fn migration_backs_up_older_schema_and_keeps_last_three() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("watch_log.db");
+    {
+        let store = Store::open(&path).unwrap();
+        store
+            .insert(test_log(
+                FilmId::Imdb("tt0137523".into()),
+                "Fight Club",
+                Venue::Home,
+            ))
+            .unwrap();
+    }
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "ALTER TABLE films ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
+             PRAGMA user_version = 2;",
+        )
+        .unwrap();
+    }
+    for index in 1..=4 {
+        std::fs::write(
+            dir.path().join(format!("watch_log.db.bak-v2-000{index}")),
+            b"older backup",
+        )
+        .unwrap();
+    }
+
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.list().unwrap().len(), 1);
+    drop(store);
+
+    let mut backups: Vec<PathBuf> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|entry| {
+            entry
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("watch_log.db.bak-v2-"))
+        })
+        .collect();
+    backups.sort();
+    assert_eq!(backups.len(), 3);
+    let newest = backups.last().unwrap();
+    let backup = Connection::open(newest).unwrap();
+    let backup_version: i64 = backup
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(backup_version, 2);
+    let has_tags: bool = backup
+        .prepare("PRAGMA table_info(films)")
+        .unwrap()
+        .query_map([], |row| row.get::<_, String>(1))
+        .unwrap()
+        .any(|name| name.unwrap() == "tags");
+    assert!(has_tags, "backup should be the pre-migration schema");
+    let logged: i64 = backup
+        .query_row("SELECT COUNT(*) FROM watch_log", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(logged, 1);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(newest).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    drop(Store::open(&path).unwrap());
+    let backup_count = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .unwrap()
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.starts_with("watch_log.db.bak-v2-"))
+        })
+        .count();
+    assert_eq!(backup_count, 3);
+}
+
+#[test]
+fn failed_migration_keeps_backup_and_reports_its_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v1_bad.db");
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE watch_log (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 watched_at TEXT NOT NULL,
+                 doc TEXT NOT NULL
+             );
+             CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO watch_log (watched_at, doc) VALUES (?1, ?2)",
+            rusqlite::params!["2020-01-01T12:00:00Z", "not-json"],
+        )
+        .unwrap();
+    }
+
+    let err = Store::open(&path).unwrap_err();
+    let (backup, detail) = match err {
+        Error::MigrationFailed { backup, detail } => (backup, detail),
+        other => panic!("expected MigrationFailed, got {other:?}"),
+    };
+    assert!(backup.is_file());
+    assert!(detail.contains("stored log"), "detail: {detail}");
+    let backup_conn = Connection::open(&backup).unwrap();
+    let backup_version: i64 = backup_conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(backup_version, 1);
+    let rows: i64 = backup_conn
+        .query_row("SELECT COUNT(*) FROM watch_log", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(rows, 1);
+    let original_version: i64 = Connection::open(&path)
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(original_version, 1);
 }
 
 #[test]

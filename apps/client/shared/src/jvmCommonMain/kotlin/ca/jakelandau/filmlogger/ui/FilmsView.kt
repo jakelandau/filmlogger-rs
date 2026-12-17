@@ -31,8 +31,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -824,7 +822,7 @@ private fun FilmRow(entry: FilmListEntry, onClick: () -> Unit) {
 @Composable
 private fun TmdbSearchButton(busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
     Button(onClick = onClick, enabled = enabled) {
-        Icon(Icons.Filled.Search, contentDescription = null)
+        Icon(AppIcons.Search, contentDescription = null)
         Spacer(Modifier.width(8.dp))
         Text(if (busy) "Searching…" else "Search TMDB")
     }

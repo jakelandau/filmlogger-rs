@@ -8,20 +8,6 @@ import uniffi.filmlogger_rs_ffi.UpdateChannel
 
 actual fun updateInstaller(): UpdateInstaller = DesktopUpdateInstaller
 
-/** The display name jpackage writes for this application's MSI product. */
-private const val FILMLOGGER_DISPLAY_NAME = "FilmLogger"
-
-/** MSI product codes are GUIDs; the legacy Tauri entry is a plain key name. */
-private val MSI_PRODUCT_CODE =
-    Regex("\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}}")
-
-/** Uninstall registry locations that can hold the per-machine MSI product. */
-private val UNINSTALL_ROOTS = listOf(
-    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
-    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
-    "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
-)
-
 private data class InstallOutcome(val message: String, val replacesClient: Boolean = false)
 
 private object DesktopUpdateInstaller : UpdateInstaller {
@@ -31,11 +17,6 @@ private object DesktopUpdateInstaller : UpdateInstaller {
                 ?: return@withContext UpdateAvailability.Unavailable(
                     "Updates are not available for this platform.",
                 )
-            if (isWindows() && archToken() != "x64") {
-                return@withContext UpdateAvailability.Unavailable(
-                    "Windows ARM64 updates are not available.",
-                )
-            }
             GitHubUpdater.findUpdate(
                 channel = channel,
                 kind = kind,
@@ -49,14 +30,14 @@ private object DesktopUpdateInstaller : UpdateInstaller {
             val outcome = install(update.kind, artifact)
             if (outcome.replacesClient) {
                 // The elevated helper waits for this process to exit before it
-                // removes the old product and runs the new MSI.
+                // runs the new installer.
                 exitProcess(0)
             }
             outcome.message
         }
 
     private fun install(kind: UpdateArtifactKind, artifact: File): InstallOutcome = when (kind) {
-        UpdateArtifactKind.WINDOWS_MSI -> installWindowsMsi(artifact)
+        UpdateArtifactKind.WINDOWS_INSTALLER -> installWindowsInstaller(artifact)
 
         UpdateArtifactKind.LINUX_DEB, UpdateArtifactKind.LINUX_RPM -> {
             ProcessBuilder("xdg-open", artifact.absolutePath).start()
@@ -72,18 +53,14 @@ private object DesktopUpdateInstaller : UpdateInstaller {
 }
 
 /**
- * Installs the downloaded MSI through an elevated helper.
+ * Installs the downloaded Inno Setup installer through an elevated helper.
  *
- * Windows Installer identifies a product by its ProductCode, and jpackage
- * derives that code from the app version. Prereleases share the stable version,
- * so a newer prerelease MSI is the *same* product as the installed one and
- * `msiexec /i` only re-runs the installed package without changing anything.
- * Removing the installed product first turns every release into a clean
- * install, including a later stable release over a prerelease.
+ * Inno Setup preserves its AppId across upgrades, so running the new installer
+ * silently replaces the installed files without an uninstall-first step.
  */
-private fun installWindowsMsi(artifact: File): InstallOutcome {
+private fun installWindowsInstaller(artifact: File): InstallOutcome {
     val helper = File(artifact.parentFile, "filmlogger-update.cmd")
-    helper.writeText(windowsUpdateScript(artifact, installedProductCodes()))
+    helper.writeText(windowsUpdateScript(artifact))
     if (!startElevated(helper)) {
         return InstallOutcome(
             "The Windows installer was not started. Approve the elevation prompt " +
@@ -100,13 +77,13 @@ private fun installWindowsMsi(artifact: File): InstallOutcome {
  * Builds the elevated helper script that replaces the installed application.
  *
  * The script waits for the client to exit (so the install directory is
- * unlocked), removes the [productCodes] MSI products, then runs [artifact].
- * After a successful install it finds the installed executable through the
- * uninstall registry and relaunches it through Explorer, so the new app runs
- * at the signed-in user's normal integrity level rather than elevated with
- * this helper. Both `msiexec` runs append to `update.log` beside the MSI.
+ * unlocked), runs the Inno Setup installer silently, then finds the newly
+ * installed executable through the uninstall registry and relaunches it through
+ * Explorer, so the new app runs at the signed-in user's normal integrity level
+ * rather than elevated with this helper. Inno Setup writes its own log to
+ * `update.log` beside the installer via `/LOG`.
  */
-internal fun windowsUpdateScript(artifact: File, productCodes: List<String>): String {
+internal fun windowsUpdateScript(artifact: File): String {
     val log = File(artifact.parentFile, "update.log").absolutePath
     val lines = buildList {
         add("@echo off")
@@ -120,10 +97,10 @@ internal fun windowsUpdateScript(artifact: File, productCodes: List<String>): St
         add("timeout /t 1 /nobreak >nul")
         add("goto wait")
         add(":install")
-        productCodes.forEach { code ->
-            add("msiexec /x $code /passive /norestart /l*v+ \"$log\"")
-        }
-        add("msiexec /i \"${artifact.absolutePath}\" /passive /norestart /l*v+ \"$log\"")
+        add(
+            "\"${artifact.absolutePath}\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART " +
+                "/CLOSEAPPLICATIONS /LOG=\"$log\"",
+        )
         add("if errorlevel 1 goto done")
         add("rem Find the newly installed app; the user may have chosen a custom directory.")
         add("set \"app=\"")
@@ -149,55 +126,11 @@ internal fun windowsUpdateScript(artifact: File, productCodes: List<String>): St
 }
 
 /**
- * Extracts installed FilmLogger MSI product codes from `reg query` output.
- *
- * Only GUID keys count: the legacy Tauri uninstall entry uses a plain
- * `FilmLogger` key and must not be touched.
- */
-internal fun filmLoggerProductCodes(regQueryOutput: String): List<String> {
-    val codes = mutableListOf<String>()
-    var key: String? = null
-    var isFilmLogger = false
-
-    fun flush() {
-        val current = key ?: return
-        if (isFilmLogger && MSI_PRODUCT_CODE.matches(current)) codes += current
-    }
-
-    for (raw in regQueryOutput.lineSequence()) {
-        val line = raw.trimEnd()
-        if (line.startsWith("HKEY_")) {
-            flush()
-            key = line.substringAfterLast('\\')
-            isFilmLogger = false
-        } else if (key != null && line.trimStart().startsWith("DisplayName")) {
-            val displayName = line.substringAfter("REG_SZ", "").trim()
-            if (displayName == FILMLOGGER_DISPLAY_NAME) isFilmLogger = true
-        }
-    }
-    flush()
-    return codes.distinct()
-}
-
-/** MSI product codes for every installed FilmLogger copy, newest first is not needed. */
-private fun installedProductCodes(): List<String> =
-    UNINSTALL_ROOTS.flatMap { root ->
-        runCatching {
-            ProcessBuilder("reg", "query", root, "/s", "/f", FILMLOGGER_DISPLAY_NAME, "/d")
-                .redirectErrorStream(true)
-                .start()
-                .inputStream.bufferedReader()
-                .use { reader -> reader.readText() }
-        }.getOrDefault("")
-            .let(::filmLoggerProductCodes)
-    }.distinct()
-
-/**
  * Runs [script] elevated through ShellExecute's `runas` verb.
  *
- * One elevation prompt covers the whole uninstall/install sequence. Returns
- * false when the prompt is declined, so the client can report a message
- * instead of exiting with nothing started.
+ * One elevation prompt covers the whole install sequence. Returns false when
+ * the prompt is declined, so the client can report a message instead of
+ * exiting with nothing started.
  */
 private fun startElevated(script: File): Boolean {
     val path = script.absolutePath.replace("'", "''")
@@ -221,7 +154,7 @@ private fun archToken(): String {
 private fun updateKind(): UpdateArtifactKind? {
     val os = System.getProperty("os.name").lowercase()
     return when {
-        os.startsWith("windows") -> UpdateArtifactKind.WINDOWS_MSI
+        os.startsWith("windows") -> UpdateArtifactKind.WINDOWS_INSTALLER
         os.startsWith("linux") -> linuxPackageKind()
         else -> null
     }

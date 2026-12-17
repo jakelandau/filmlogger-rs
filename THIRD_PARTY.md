@@ -10,8 +10,9 @@ its own license and is not relicensed by FilmLogger.
 
 - **Direct dependencies** are listed with their exact pinned version.
 - **Materially shipped transitive/runtime components** that are packaged in the
-  APK, MSI, or DEB/RPM (for example graphics runtimes, HTTP/network stacks, or
-  bundled web/PKI data) are listed explicitly or by grouped runtime chain.
+  APK, Windows installer, or DEB/RPM (for example graphics runtimes,
+  HTTP/network stacks, or bundled web/PKI data) are listed explicitly or by
+  grouped runtime chain.
 - **Bundled runtimes** produced by packaging tools (the JDK runtime, Skiko/Skia,
   SQLite) are recorded with the toolchain that bundles them.
 - **Bundled assets** have a per-file manifest:
@@ -53,14 +54,17 @@ Materially shipped Rust transitive components (pinned by `Cargo.lock`):
 | Hyper / HTTP stack (`hyper`, `hyper-util`, `http`, `http-body`, `http-body-util`, `tower-http`) | hyper 1.12.0; hyper-util 0.1.21; http 1.5.0; http-body 1.1.0; http-body-util 0.1.5; tower-http 0.6.11 | MIT / MIT OR Apache-2.0 |
 | Hyper-rustls / rustls PKI (`hyper-rustls`, `rustls-pki-types`, `rustls-webpki`, `untrusted`) | 0.27.10; 1.15.1; 0.103.16; 0.9.0 | Apache-2.0 OR ISC OR MIT / MIT OR Apache-2.0 / ISC |
 | URL / IDN / URL encoding (`url`, `idna`, `serde_urlencoded`, `idna_adapter`) | url 2.5.9; idna 1.1.0; serde_urlencoded 0.7.1; idna_adapter 1.2.1 | MIT OR Apache-2.0 / MIT/Apache-2.0 |
-| `bytes`, `futures-util`, `futures-core`, `futures-sink`, `futures-task` | bytes 1.12.1; futures-* 0.3.34 | MIT / MIT OR Apache-2.0 |
+| `bytes`, `futures-util`, `futures-core`, `futures-sink`, `futures-task`, `pin-project-lite` | bytes 1.12.1; futures-* 0.3.34; pin-project-lite 0.2.19 | MIT / MIT OR Apache-2.0 / Apache-2.0 OR MIT |
 | Cryptography helpers (`zeroize`, `subtle`, `getrandom`, `ring`) | zeroize 1.9.1; subtle 2.6.1; getrandom 0.2.17 / 0.4.3; ring 0.17.14 | Apache-2.0 OR MIT / BSD-3-Clause / MIT OR Apache-2.0 / Apache-2.0 AND ISC |
 | `jiff-core`, `jiff-tzdb`, `jiff-tzdb-platform`, `portable-atomic` | Jiff 1.1.1 / jiff-tzdb 1.0.0; portable-atomic 1.15.0 | Unlicense OR MIT / MIT OR Apache-2.0 |
 | `smallvec`, `once_cell`, `cfg-if`, `log`, `parking_lot`, `mio`, `socket2` and other small runtime helpers | resolved in `Cargo.lock` | permissive (MIT / MIT OR Apache-2.0 / BSD-3-Clause) |
 
-There is no generated SBOM/license report yet; `cargo tree` and `Cargo.lock`
-are the source for a future automated report (see the CI follow-up in
-`AGENTS.md`).
+CI runs `cargo audit` against `Cargo.lock` using `.cargo/audit.toml`; the only
+ignored advisory is the build-only `basic-toml` note below. Generated dependency
+and license reports are produced by `scripts/generate-dependency-reports.sh`
+and uploaded as the `dependency-reports` CI artifact (`cargo-metadata.json`,
+`cargo-tree.txt`, `rust-licenses.tsv`, and `gradle-dependencies.txt`). They are
+build outputs and are not committed.
 
 Test-only Rust dependencies (not shipped):
 
@@ -93,9 +97,8 @@ The client at `apps/client` reuses the Rust core through the
 | Library | Version | License | Source / license link |
 |---|---:|---|---|
 | Kotlin | 2.5.0 | Apache-2.0 | <https://github.com/JetBrains/kotlin/blob/master/license/LICENSE.txt> |
-| Compose Multiplatform (runtime, foundation, ui, animation, material3, icons) | 1.13.0 plugin | Apache-2.0 | <https://github.com/JetBrains/compose-multiplatform/blob/master/LICENSE> |
+| Compose Multiplatform (runtime, foundation, ui, animation, material3) | 1.13.0 plugin | Apache-2.0 | <https://github.com/JetBrains/compose-multiplatform/blob/master/LICENSE> |
 | Compose Material3 (resolved artifact) | 1.9.0 desktop (`org.jetbrains.compose.material3:material3`) / 1.4.0 Android (`androidx.compose.material3:material3`) | Apache-2.0 | <https://github.com/JetBrains/compose-multiplatform/blob/master/LICENSE> |
-| Material Icons Core / Extended (resolved artifacts) | 1.7.3 desktop CMP / 1.7.6 AndroidX | Apache-2.0 | <https://github.com/JetBrains/compose-multiplatform/blob/master/LICENSE> |
 | AndroidX Activity Compose | 1.13.0 | Apache-2.0 | <https://developer.android.com/jetpack/androidx/releases/activity> |
 | AndroidX Core KTX | 1.19.1 | Apache-2.0 | <https://developer.android.com/jetpack/androidx/releases/core> |
 | kotlinx.coroutines | 1.11.0 | Apache-2.0 | <https://github.com/Kotlin/kotlinx.coroutines/blob/master/LICENSE.txt> |
@@ -121,17 +124,18 @@ Materially shipped transitive Kotlin/JVM components resolved for the client:
 | Skia (native graphics library inside Skiko) | bundled by Skiko 0.156.1 | BSD-3-Clause |
 
 Coil 3.7.0 requires the Compose 1.13 dependency line and moves together with
-Compose Multiplatform 1.13.0. Material Icons Extended is pinned to the
-deprecated 1.7.3 artifact by the Compose plugin (1.7.6 on the AndroidX side);
-it still resolves and builds, with migration to Material Symbols or bundled
-vectors deferred. JNA is `compileOnly` in the shared source set and supplied at
-runtime by each target (jar 5.19.1 on desktop, AAR 5.19.1 on Android).
+Compose Multiplatform 1.13.0. Compose runtime, foundation, ui, and material3
+coordinates are declared explicitly in the version catalog; the deprecated
+Material Icons Core/Extended artifacts are no longer dependencies because the
+small set of UI icons is bundled as `ImageVector` artwork in `AppIcons.kt`.
+JNA is `compileOnly` in the shared source set and supplied at runtime by each
+target (jar 5.19.1 on desktop, AAR 5.19.1 on Android).
 
 ## Bundled runtimes
 
 | Runtime | Bundled by | License / notices |
 |---|---|---|
-| Eclipse Temurin / OpenJDK 21 runtime | `jpackage`/`jlink` inside the Windows MSI and Linux DEB/RPM desktop packages; includes the JDK's bundled legal notices | GPL-2.0-with-Classpath-Exception |
+| Eclipse Temurin 25 LTS / Microsoft Build of OpenJDK 25 LTS runtime | `jpackage`/`jlink` inside the Windows x64/ARM64 installers and Linux DEB/RPM desktop packages (Temurin on x64/Linux, Microsoft Build on Windows ARM64); includes the JDK's bundled legal notices | GPL-2.0-with-Classpath-Exception |
 | Skiko / Skia | Compose Desktop native runtime shipped with the desktop packages | Apache-2.0 / BSD-3-Clause |
 | SQLite | compiled into the Rust cdylib through `rusqlite`/`libsqlite3-sys` | Public domain |
 
@@ -139,12 +143,14 @@ runtime by each target (jar 5.19.1 on desktop, AAR 5.19.1 on Android).
 
 The per-file asset manifest is
 [`apps/client/shared/src/jvmCommonMain/resources/assets/cert-icons/ATTRIBUTION.md`](apps/client/shared/src/jvmCommonMain/resources/assets/cert-icons/ATTRIBUTION.md).
-It currently covers all 234 SVG assets under `cert-icons/` (233 Wikimedia
-Commons files plus the project-authored placeholder) and the TMDB logo:
+It covers all 234 SVG assets under `cert-icons/` (180 Wikimedia Commons rating
+symbols, one English Wikipedia rating symbol `my_u.svg`, 52 circle-flags
+country/region flags, and the project-authored placeholder) and the TMDB logo:
 
 | Asset | Source | License / attribution |
 |---|---|---|
-| `cert-icons/official/*.svg`, `cert-icons/flags/*.svg` | Wikimedia Commons; see the per-file manifest | Each file retains the license stated on its Wikimedia Commons file description page; authors/source URLs/licenses still require per-file verification and are marked as a provenance gap in the manifest. |
+| `cert-icons/official/*.svg` | Wikimedia Commons, plus the English Wikipedia local file `my_u.svg`; per-file source page, author, and license in the manifest | Each file retains the license recorded in its manifest row (all but one are public domain; one KMRB symbol is CC BY-SA 4.0). |
+| `cert-icons/flags/*.svg` | [HatScripts/circle-flags](https://github.com/HatScripts/circle-flags) (`gh-pages`); per-file source URL in the manifest | MIT, Copyright (c) 2026 HatScripts; full license text in [`cert-icons/CIRCLE_FLAGS_LICENSE.md`](apps/client/shared/src/jvmCommonMain/resources/assets/cert-icons/CIRCLE_FLAGS_LICENSE.md). |
 | `cert-icons/not_rated.svg` | Original artwork authored for FilmLogger | AGPL-3.0-or-later; dashed "NR" placeholder announced as "Not rated". |
 | TMDB logo | <https://www.themoviedb.org/about/logos-attribution> | Shown in Settings with the exact attribution string in `Credits.kt`: "This product uses the TMDB API but is not endorsed or certified by TMDB. Film metadata and images come from The Movie Database (TMDB)." |
 | Film metadata, posters, and backdrops | The Movie Database (TMDB) API | Supplied under the TMDB API terms; not included in this repository. |
@@ -159,11 +165,12 @@ packages:
 | Gradle wrapper | 9.9.4 | Build orchestration |
 | Kotlin / Compose Gradle plugins | Kotlin 2.5.0 / Compose Multiplatform 1.13.0 | Compile Kotlin and Compose |
 | Android Gradle Plugin (AGP) | 9.5.3 | Android build |
-| JDK 21 build toolchain | JDK 21 (full JDK with `jpackage` for packaging) | Compile and package JVM apps |
+| JDK 25 build toolchain | Eclipse Temurin 25 LTS on x64/Linux; Microsoft Build of OpenJDK 25 LTS on Windows ARM64; includes `jpackage` for packaging | Compile and package JVM apps/Android |
 | Android SDK / NDK | platform-tools; compile SDK 37.1; NDK 30.0.15729638 | Android SDK/NDK |
+| `cargo-audit` | cargo-audit 0.23.0 (CI security audit) | Audit `Cargo.lock` against RustSec advisories |
 | `cargo-ndk` | cargo-ndk 4.x | Build `aarch64-linux-android` cdylib |
 | Rust toolchain | stable Cargo/rustc + clippy/rustfmt | Build and lint Rust core/FFI |
-| WiX | WiX Toolset 3.11 (downloaded by Compose Gradle plugin) | Build Windows MSI; not distributed |
+| Inno Setup | Inno Setup 6.7.1 on CI runners (6.7+/7 compatible) | Build Windows x64/ARM64 `.exe` installers from the jpackage app image; build-only, not distributed as a tool (installer credits retained via `AppComments`) |
 | Xcode / Swift | macOS CI Swift 5.9+ | Swift package smoke test |
 | GitHub Actions | CI/release workflows | Validation and packaging |
 
@@ -173,6 +180,7 @@ packages:
 |---|---|---|
 | Unlicense OR MIT | Jiff | Yes — permissive, no additional restrictions. |
 | MIT OR Apache-2.0 | most Rust crates, Kotlin/Compose/AndroidX libraries | Yes — permissive; Apache-2.0 is GPLv3-compatible and AGPLv3 accepts GPLv3-compatible terms. |
+| MIT (HatScripts/circle-flags) | bundled country/region flag SVGs | Yes — permissive; copyright/license notice is bundled in `cert-icons/CIRCLE_FLAGS_LICENSE.md`. |
 | Apache-2.0 AND ISC | ring | Yes — permissive. |
 | CDLA-Permissive-2.0 | webpki-root-certs (Mozilla CA data) | Yes — permissive data license, no copyleft. |
 | ISC / BSD-3-Clause | rustls-webpki, Skia, subtle | Yes — permissive. |
@@ -180,9 +188,10 @@ packages:
 | MPL-2.0 | uniffi (Rust and generated bindings) | Yes — MPL-2.0 §3.3 explicitly allows a larger work under a secondary license, and AGPL-3.0 is one. The MPL-covered files keep their own license. |
 | MIT (Bouncy Castle) | Ed25519 update-signature verification | Yes — permissive. |
 | Public domain | SQLite (bundled via rusqlite) | Yes — no conditions. |
-| GPL-2.0-with-Classpath-Exception | bundled Eclipse Temurin/OpenJDK 21 runtime | Yes for the combined application: the Classpath Exception permits linking with independent modules under another license (including AGPL-3.0); the JDK runtime remains under GPLv2-with-Classpath-Exception with its bundled legal notices. |
-| EPL-1.0 | JUnit 4, test-only | Not compatible in a combined distribution (EPL-1.0 has no secondary-license clause), but it is a test dependency: it never enters the APK, MSI, or DEB/RPM, so it does not affect the licensed work. Do not ship JUnit 4 with the binaries. |
-| Wikimedia Commons per-file licenses | rating symbols and country flags | Assets are not relicensed by the AGPL; each file stays under its Commons license and requires the attribution recorded on its file description page. |
+| GPL-2.0-with-Classpath-Exception | bundled Eclipse Temurin / Microsoft Build of OpenJDK 25 LTS runtime | Yes for the combined application: the Classpath Exception permits linking with independent modules under another license (including AGPL-3.0); the JDK runtime remains under GPLv2-with-Classpath-Exception with its bundled legal notices. |
+| Inno Setup license | Windows installer build tool (not distributed) | Yes — build-only custom permissive-style license permits any use, including commercial use, with notices retained; commercial purchase is requested but not required. Generated installers are unrestricted. |
+| EPL-1.0 | JUnit 4, test-only | Not compatible in a combined distribution (EPL-1.0 has no secondary-license clause), but it is a test dependency: it never enters the APK, Windows installer, or DEB/RPM, so it does not affect the licensed work. Do not ship JUnit 4 with the binaries. |
+| Wikimedia Commons per-file licenses | official rating symbols | Assets are not relicensed by the AGPL; each file stays under its Commons license and requires the attribution recorded in the per-file manifest. |
 
 No dependency in the shipped product is GPL-only or AGPL-3.0-incompatible
 outside the separately bundled JDK runtime described above.

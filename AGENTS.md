@@ -23,15 +23,17 @@ covers the core and the uniffi cdylib. Date/time handling uses **Jiff**
 time); `chrono` is not a dependency.
 
 Client toolchain: Gradle 9.9.4, AGP 9.5.3, Kotlin 2.5.0, Compose Multiplatform
-1.13.0, JDK 21, compileSdk 37.1, minSdk 26, targetSdk 37, arm64-v8a only,
-uniffi 0.33, JNA 5.19.1. `shared` targets Android plus a `desktop` JVM; the UI,
-uniffi bindings, Coil 3, and platform seams live in `jvmCommonMain`, with
-`actual`s in `androidMain` and `desktopMain`. The uniffi bindings are generated
-from the host cdylib into `shared/build/generated/uniffi` (gitignored). Compose
-Multiplatform 1.13.0 and Coil 3.7.0 move together: Coil 3.7 requires the Compose
-1.13 dependency line. Material Icons Extended remains the legacy 1.7.3 artifact
-resolved by the Compose plugin; migrate to Material Symbols or bundled vectors
-if a future Compose upgrade drops it.
+1.13.0, JDK 25 LTS, compileSdk 37.1, minSdk 26, targetSdk 37, arm64-v8a only,
+uniffi 0.33, JNA 5.19.1. CI uses Eclipse Temurin 25 on x64/Linux and Microsoft
+Build of OpenJDK 25 on Windows ARM64. `shared` targets Android plus a `desktop`
+JVM; the UI, uniffi bindings, Coil 3, and platform seams live in `jvmCommonMain`,
+with `actual`s in `androidMain` and `desktopMain`. The uniffi bindings are
+generated from the host cdylib into `shared/build/generated/uniffi`
+(gitignored). Compose Multiplatform 1.13.0 and Coil 3.7.0 move together: Coil
+3.7 requires the Compose 1.13 dependency line. Compose
+runtime/foundation/ui/material3 are declared explicitly in the version catalog,
+and icons are bundled `ImageVector`s in `AppIcons.kt` rather than the deprecated
+Material Icons Extended artifact.
 
 Swift foundations: `apps/swift-client` is a platform-neutral Swift package used
 to keep the Rust/UniFFI surface Apple-compatible before a SwiftUI client exists.
@@ -93,12 +95,11 @@ Compose client:
   provenance manifest is
   `shared/src/jvmCommonMain/resources/assets/cert-icons/ATTRIBUTION.md`.
 - `androidApp` — `MainActivity`, manifest, launcher resources, signing config.
-- `desktopApp` — JVM entry point, jpackage app-image/MSI/DEB/RPM config,
+- `desktopApp` — JVM entry point, jpackage app-image/DEB/RPM config,
+  `installer/filmlogger.iss` (Inno Setup Windows installer for x64 and ARM64),
   `icons/filmlogger.ico`, and the Linux/window icon PNGs under
-  `src/main/resources/icons/`, plus `scripts/patch-msi.ps1` (runs after
-  `packageMsi` and adds the "Launch FilmLogger" checkbox to the MSI exit
-  dialog); `Main.kt` also writes the desktop rendering diagnostics and applies
-  the optional Skiko renderer override.
+  `src/main/resources/icons/`; `Main.kt` also writes the desktop rendering
+  diagnostics and applies the optional Skiko renderer override.
 
 Swift foundations (`apps/swift-client`):
 - `Sources/FilmLoggerKit/FilmLoggerClient.swift` — serial-queue wrapper around
@@ -180,8 +181,12 @@ it is not a second app-facing API.
    change bumps it, adds a migration arm for every prior version, and adds a
    migration test using a versioned fixture in `tests/store.rs` (v1 and v2
    migrations are already covered). Never edit a shipped migration.
-   `Store::open` rejects newer schemas with `SchemaTooNew`. Export uses SQLite's
-   backup API; import validates `user_version` (1 through current) and
+   `Store::open` rejects newer schemas with `SchemaTooNew`. Before migrating an
+   older schema it writes a consistent backup beside the database via SQLite's
+   backup API (`<db>.bak-v<old>-<timestamp>`, owner-only on Unix), keeps the
+   three newest backups, and reports the backup path in `MigrationFailed` if the
+   migration errors; keep that coverage in `tests/store.rs`. Export uses
+   SQLite's backup API; import validates `user_version` (1 through current) and
    `PRAGMA integrity_check` before replacing live data; both reject the live
    database path. Do not replace these with file copies, and do not remove the
    `#[serde(default)]` compatibility fields from stored JSON documents.
@@ -279,30 +284,43 @@ it is not a second app-facing API.
 22. Swift blocking boundary: blocking facade calls run off the main actor and
     cooperative pool via the package's private serial `DispatchQueue`. Do not
     call generated `Logger` directly from UI or main-actor code.
-23. Windows ARM64: no Windows ARM64 artifact is shipped. Packaging is blocked
-    on native ARM64 MSI support in JDK `jpackage`/WiX (JDK-8361207/PR 26093).
-    Do not add a release asset or update path until that is resolved and
-    tested.
-24. Asset provenance: record the Wikimedia Commons source page, author, and
-    license for every rating symbol or flag added under
+23. Windows installers: both x64 and ARM64 are shipped as Inno Setup `.exe`
+    installers (`filmlogger-<tag>-windows-{x64,arm64}.exe`) built from the
+    jpackage app-image by `:desktopApp:packageWindowsInstaller`. Windows ARM64
+    builds natively on `windows-11-arm` with Microsoft Build of OpenJDK 25
+    (JNA 5.19.1, Skiko runtime-all, and the Rust core all include ARM64
+    binaries); x64/Linux use Eclipse Temurin 25. Do not add a second
+    jpackage/WiX MSI path: JDK-8361207 native ARM64 MSI support is only in
+    OpenJDK master (JDK 29 development) and is not in a GA JDK yet. Prerelease
+    builds before this transition used MSI; their updater looks for `.msi`
+    assets, so those test installs require a one-time manual uninstall/reinstall
+    to move to the Inno Setup installer.
+24. Asset provenance: record source page, author, and license for every asset
+    added under
     `apps/client/shared/src/jvmCommonMain/resources/assets/cert-icons/` in its
     `ATTRIBUTION.md` manifest; `AssetAttributionTest` checks every SVG is
-    represented. `cert-icons/not_rated.svg` is project-authored AGPL artwork,
-    not Wikimedia, and the TMDB logo keeps its attribution in `Credits.kt`
-    (`TMDB_ATTRIBUTION`). The manifest records the per-file Wikimedia metadata
-    gap that still needs verification.
+    represented. Official rating symbols come from Wikimedia Commons (plus
+    `my_u.svg` from English Wikipedia) with per-file metadata in the manifest;
+    the country/region flags under `flags/` come
+    from `HatScripts/circle-flags` under MIT (license text in
+    `cert-icons/CIRCLE_FLAGS_LICENSE.md`); `cert-icons/not_rated.svg` is
+    project-authored AGPL artwork; and the TMDB logo keeps its attribution in
+    `Credits.kt` (`TMDB_ATTRIBUTION`).
 
 ## Commands and verification
 
 | Task | Command | Working directory |
 |---|---|---|
 | Rust tests | `cargo test --workspace` | repo root |
+| Rust MSRV check | `cargo +1.89.0 check --workspace --all-targets` | repo root |
 | Rust lint | `cargo clippy --workspace --all-targets -- -D warnings` | repo root |
 | Rust format | `cargo fmt --all -- --check` | repo root |
+| Rust security audit | `cargo audit` (uses `.cargo/audit.toml`) | repo root |
+| Dependency reports | `bash scripts/generate-dependency-reports.sh` | repo root |
 | Client shared tests | `bash ./gradlew :shared:desktopTest :desktopApp:test` | `apps/client` |
 | Client desktop run | `bash ./gradlew :desktopApp:run` | `apps/client` |
 | Client Windows app-image | `bash ./gradlew :desktopApp:createDistributable -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"` | `apps/client` |
-| Client Windows MSI | `bash ./gradlew :desktopApp:packageMsi -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"` | `apps/client` |
+| Client Windows installer | `bash ./gradlew :desktopApp:packageWindowsInstaller -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"` | `apps/client` |
 | Client Linux packages | `bash ./gradlew :desktopApp:packageDeb :desktopApp:packageRpm -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"` | `apps/client`, on Linux |
 | Android debug APK | `bash ./gradlew :androidApp:assembleDebug -PtmdbApiKey="$TMDB_API_KEY" -PcargoBin="$(command -v cargo)" -PndkRoot="$ANDROID_NDK_HOME"` | `apps/client` |
 | Android release APK | `bash ./gradlew :androidApp:assembleRelease -PappVersion=0.1.0 -PappVersionCode=1 -PtmdbApiKey="$TMDB_API_KEY" -PcargoBin="$(command -v cargo)" -PndkRoot="$ANDROID_NDK_HOME"` | `apps/client` |
@@ -346,7 +364,7 @@ Notes:
 - `gradlew` is committed without the execute bit; invoke it as
   `bash ./gradlew`. On Windows workstations where `bash` resolves to WSL, run
   `cmd /c "gradlew.bat <tasks> -PcargoBin=... -PndkRoot=..."` with `JAVA_HOME`
-  set to the JDK 21 install.
+  set to a full JDK 25 install.
 - Set `ANDROID_NDK_HOME` / `ANDROID_NDK_LATEST_HOME` or pass `-PndkRoot`.
   Install `cargo-ndk` and add the `aarch64-linux-android` Rust target. The
   Android build produces a host debug cdylib for bindgen and a release
@@ -361,25 +379,29 @@ Notes:
 - Desktop packaging uses the release host cdylib and includes
   `jdk.accessibility` for Windows screen readers. The packaged app loads the
   cdylib from `app/resources/native`; dev runs use `target/debug` via Gradle.
-- Desktop packaging needs a JDK with `jpackage`; the Android Studio JBR does not
-  include it. Locally use a full JDK 21 (for example
-  `C:\Program Files\Android\openjdk\jdk-21.0.8` on this workstation) as
-  `JAVA_HOME`. Each launch appends one rendering line to
+- Desktop packaging needs a full JDK 25 with `jpackage` and, on Windows, Inno
+  Setup (`ISCC.exe`, detected from PATH/`Program Files` or pass `-Piscc=...`).
+  The Android Studio JBR does not include `jpackage`. Use a full JDK 25 as
+  `JAVA_HOME`; Android builds also work on JDK 25. Each launch appends one
+  rendering line to
   `<cache>/ca.jakelandau.filmlogger/desktop-diagnostics.log`; set
   `render-api.txt` there (or `FILMLOGGER_RENDER_API`) to `OPENGL`, `DIRECT3D`, or
   `SOFTWARE` to test a Skiko renderer. Windows with fractional display scaling
   defaults to `OPENGL` because the Direct3D backend softens the client area at
   those scales; integer scaling keeps Skiko's default.
 - CI (`.github/workflows/ci.yml`) runs Rust tests on Windows x64, Linux x64,
-  and macOS; clippy/fmt/live smoke once on Linux; Compose client tests on
-  Windows x64 and Linux x64, with app-image packaging on Windows x64, Linux
-  x64, and Linux ARM64; and the Android debug APK. The macOS row is the Apple
-  compatibility gate: besides host tests it runs `cargo check` for
-  `aarch64-apple-ios` and `aarch64-apple-ios-sim` and the Swift package smoke
-  test, because macOS/iOS/iPadOS are future Swift-client targets even though no
-  client ships yet. The Linux client rows use `ubuntu-22.04` so the package
-  runtime keeps the glibc 2.35 floor. Release CI builds MSI, DEB, RPM, and the
-  signed APK, then signs `SHA256SUMS` with Ed25519.
+  and macOS; a Rust 1.89 MSRV check; `cargo audit` with `.cargo/audit.toml`;
+  clippy/fmt/live smoke once on Linux; Compose client tests and Windows
+  installers on Windows x64 and Windows ARM64, with app-image packaging on
+  Linux x64 and Linux ARM64; the Android debug APK on JDK 25; and an uploaded
+  `dependency-reports` artifact from `scripts/generate-dependency-reports.sh`.
+  The macOS row is the Apple compatibility gate: besides host tests it runs
+  `cargo check` for `aarch64-apple-ios` and `aarch64-apple-ios-sim` and the
+  Swift package smoke test, because macOS/iOS/iPadOS are future Swift-client
+  targets even though no client ships yet. The Linux client rows use
+  `ubuntu-22.04` so the package runtime keeps the glibc 2.35 floor. Release CI
+  builds Windows x64/ARM64 installers, DEB, RPM, and the signed APK, then signs
+  `SHA256SUMS` with Ed25519.
 - `createDistributable` can stay UP-TO-DATE after a resource change; use
   `--rerun-tasks` when validating packaged resources. When packaging the same
   checkout on both Windows and Linux locally, delete `desktopApp/build` first:
@@ -430,10 +452,12 @@ GitHub release as a prerelease and keeps it out of `/releases/latest`, so stable
 clients never see it. Never push a stable tag (`v0.2.0`), create a release by
 hand (`gh release create`/`gh release edit --prerelease=false`), or promote an
 existing prerelease — stable cuts are human-only. Tags matching `v*` trigger
-`.github/workflows/release.yml`, which builds the Windows x64 MSI, Linux
-x64/ARM64 DEB and RPM, and the signed Android APK, then publishes `SHA256SUMS`
-and `SHA256SUMS.sig`. Versions come from the tag (MSI strips the suffix, Linux
-rewrites `-` to `~`); Android uses the Actions run number as `versionCode`.
+`.github/workflows/release.yml`, which builds the Windows x64/ARM64 Inno
+Setup installers, Linux x64/ARM64 DEB and RPM, and the signed Android APK, then
+publishes `SHA256SUMS` and `SHA256SUMS.sig`. Versions come from the tag
+(Windows installers keep the tag version in `AppVersion` while
+`VersionInfoVersion` uses the numeric base, Linux rewrites `-` to `~`); Android
+uses the Actions run number as `versionCode`.
 
 Updaters: the client reads the GitHub latest-release API from `GitHubUpdater.kt`
 (`REPO = "jakelandau/filmlogger-rs"`). `UpdateInstaller.checkForUpdate` only
@@ -442,31 +466,21 @@ the user confirms in the "Update available" dialog (`Download & Install` /
 `Not now`). Both the startup check and Settings > Check for Updates open that
 dialog (Android shows it too), and installing verifies the Ed25519 signature
 over `SHA256SUMS` and the artifact SHA-256 before launching the installer:
-Windows launches one elevated helper that waits for the client to exit, removes
-the installed MSI product, and runs the new MSI; Linux hands the DEB/RPM to
-`xdg-open`; and Android opens the system APK installer. The Windows
-uninstall-first step is required because jpackage derives the MSI ProductCode
-from the app version and prereleases share the stable version: without it, a
-newer prerelease MSI is the same product/version and `msiexec /i` is a
-maintenance no-op. After a successful install the helper finds the installed
-executable through the uninstall registry and relaunches it through
-`explorer.exe`, so the new app runs at the user's normal integrity level rather
-than elevated with the helper. The helper appends both `msiexec` runs to
-`update.log` beside the downloaded MSI in the cache directory. `Settings.update_channel` selects
+Windows launches one elevated helper that waits for the client to exit, runs
+the new Inno Setup installer silently (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+/CLOSEAPPLICATIONS /LOG=<update.log>`), then finds the installed executable
+through the uninstall registry (`InstallLocation`) and relaunches it through
+`explorer.exe` at the user's normal integrity level; Linux hands the DEB/RPM
+to `xdg-open`; and Android opens the system APK installer. Inno Setup keys
+updates by a fixed AppId, so Windows updates replace the installed files
+without an MSI uninstall-first step. The installer's postinstall `[Run]` entry
+provides the checked-by-default "Launch FilmLogger" checkbox for interactive
+installs; silent updates skip it and rely on the helper relaunch. `Settings.update_channel` selects
 `stable` (the default) or `prerelease`: stable uses `/releases/latest`, while
 prerelease reads the releases list and picks the highest semantic version.
 Publish prerelease tags with the GitHub prerelease flag so stable clients never
 see them. A repository rename or asset rename requires updating the updater and
 the release workflow, plus the Android APK selection.
-
-The MSI exit dialog has a checked-by-default "Launch FilmLogger" checkbox.
-jpackage's WiX UI already defines the optional checkbox but no action; the
-`patchMsiLaunchOption` finalizer runs `scripts/patch-msi.ps1` after
-`packageMsi` to set `WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT`/
-`WIXUI_EXITDIALOGOPTIONALCHECKBOX` and add a `LaunchFilmLogger` custom action
-published on Finish. If the jpackage template or the exe name changes, check
-that patch still applies (the script skips only when the property already
-exists; verify the ControlEvent/CustomAction rows too).
 
 ### Cutting a prerelease
 

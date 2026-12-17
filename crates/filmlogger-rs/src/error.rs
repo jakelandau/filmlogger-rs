@@ -1,5 +1,7 @@
 //! Crate-wide error type.
 
+use std::path::PathBuf;
+
 use thiserror::Error;
 
 use crate::domain::{FilmId, Flag, Format, HomeMedium, Projection, ScreenClass, Venue};
@@ -54,6 +56,24 @@ pub enum Error {
     SchemaTooNew {
         /// The schema version found in the database.
         version: i64,
+    },
+
+    /// A pre-migration database backup could not be created.
+    #[error("could not create database backup at {}: {detail}", path.display())]
+    MigrationBackupFailed {
+        /// The backup path that could not be written.
+        path: PathBuf,
+        /// The underlying error.
+        detail: String,
+    },
+
+    /// A database schema migration failed after a backup was saved.
+    #[error("database migration failed; a backup was saved at {}: {detail}", backup.display())]
+    MigrationFailed {
+        /// The pre-migration backup path.
+        backup: PathBuf,
+        /// The underlying migration error.
+        detail: String,
     },
 
     /// No TMDB API key was baked in at compile time.

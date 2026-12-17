@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-22.04
     outputs:
       version: ${{ steps.vars.outputs.version }}
-      msi_version: ${{ steps.vars.outputs.msi_version }}
+      package_version: ${{ steps.vars.outputs.package_version }}
       linux_version: ${{ steps.vars.outputs.linux_version }}
       prerelease: ${{ steps.vars.outputs.prerelease }}
     steps:
@@ -26,17 +26,17 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           if [[ "$version" == *-* ]]; then
-            msi_version="${version%%-*}"
+            package_version="${version%%-*}"
             linux_version="${version/-/\~}"
             prerelease=true
           else
-            msi_version="$version"
+            package_version="$version"
             linux_version="$version"
             prerelease=false
           fi
           {
             echo "version=$version"
-            echo "msi_version=$msi_version"
+            echo "package_version=$package_version"
             echo "linux_version=$linux_version"
             echo "prerelease=$prerelease"
           } >> "$GITHUB_OUTPUT"
@@ -51,26 +51,38 @@ jobs:
         include:
           - os: windows-latest
             label: windows-x64
-            tasks: ":desktopApp:packageMsi"
+            java-distribution: temurin
+            java-arch: x64
+            tasks: ":desktopApp:packageWindowsInstaller"
+          - os: windows-11-arm
+            label: windows-arm64
+            java-distribution: microsoft
+            java-arch: aarch64
+            tasks: ":desktopApp:packageWindowsInstaller"
           - os: ubuntu-22.04
             label: linux-x64
+            java-distribution: temurin
+            java-arch: x64
             tasks: ":desktopApp:packageDeb :desktopApp:packageRpm"
           - os: ubuntu-22.04-arm
             label: linux-arm64
+            java-distribution: temurin
+            java-arch: aarch64
             tasks: ":desktopApp:packageDeb :desktopApp:packageRpm"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
-          distribution: temurin
-          java-version: 21
+          distribution: ${{ matrix.java-distribution }}
+          java-version: '25'
+          architecture: ${{ matrix.java-arch }}
       - uses: android-actions/setup-android@v4
       - name: Install Android platform for configuration
         run: sdkmanager --install "platforms;android-37.1" "build-tools;37.0.0"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          prefix-key: v1-rust-${{ matrix.os }}
+          prefix-key: v1-rust-${{ matrix.label }}
       - uses: gradle/actions/setup-gradle@v6
       - name: Install Linux packaging tools
         if: runner.os == 'Linux'
@@ -83,11 +95,22 @@ jobs:
         shell: pwsh
         run: |
           $version = $env:GITHUB_REF_NAME -replace '^v', ''
-          ./gradlew.bat :desktopApp:packageMsi `
+          $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) {
+            $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, "$env:LOCALAPPDATA\Programs") |
+              Where-Object { $_ }
+            $iscc = $roots |
+              ForEach-Object { Join-Path $_ 'Inno Setup 7\ISCC.exe'; Join-Path $_ 'Inno Setup 6\ISCC.exe' } |
+              Where-Object { Test-Path $_ } |
+              Select-Object -First 1
+          }
+          if (-not $iscc) { throw "Inno Setup compiler (ISCC.exe) was not found" }
+          ./gradlew.bat :desktopApp:packageWindowsInstaller `
             "-PappVersion=$version" `
-            "-PpackageVersion=${{ needs.prepare.outputs.msi_version }}" `
+            "-PpackageVersion=${{ needs.prepare.outputs.package_version }}" `
             "-PtmdbApiKey=$env:TMDB_API_KEY" `
-            "-PcargoBin=$((Get-Command cargo).Source)"
+            "-PcargoBin=$((Get-Command cargo).Source)" `
+            "-Piscc=$iscc"
       - name: Build desktop packages (Linux)
         if: runner.os == 'Linux'
         working-directory: apps/client
@@ -103,10 +126,12 @@ jobs:
         run: |
           mkdir -p dist
           case "${{ matrix.label }}" in
-            windows-x64)
-              find apps/client/desktopApp/build/compose/binaries/main/msi \
-                -name '*.msi' -exec cp {} \
-                "dist/filmlogger-${GITHUB_REF_NAME}-windows-x64.msi" \;
+            windows-x64|windows-arm64)
+              label="${{ matrix.label }}"
+              arch="${label#windows-}"
+              find apps/client/desktopApp/build/compose/binaries/main/inno \
+                -name '*.exe' -exec cp {} \
+                "dist/filmlogger-${GITHUB_REF_NAME}-windows-${arch}.exe" \;
               ;;
             linux-x64|linux-arm64)
               label="${{ matrix.label }}"
@@ -136,7 +161,7 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 21
+          java-version: '25'
       - uses: android-actions/setup-android@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -165,7 +190,7 @@ jobs:
             -PappVersion="${{ needs.prepare.outputs.version }}" \
             -PappVersionName="${{ needs.prepare.outputs.version }}" \
             -PappVersionCode="${{ github.run_number }}" \
-            -PpackageVersion="${{ needs.prepare.outputs.msi_version }}" \
+            -PpackageVersion="${{ needs.prepare.outputs.package_version }}" \
             -PtmdbApiKey="$TMDB_API_KEY" \
             -PcargoBin="$(command -v cargo)" \
             -PndkRoot="$ANDROID_NDK_LATEST_HOME"

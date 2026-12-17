@@ -53,10 +53,11 @@ a repository secret on CI); `.env` is gitignored.
 
 ## Compose client
 
-Prerequisites: JDK 21, the Android SDK with NDK, the
-`aarch64-linux-android` Rust target, and `cargo-ndk`. The Android build also
+Prerequisites: JDK 25 LTS, the Android SDK with NDK, the
+`aarch64-linux-android` Rust target, and `cargo-ndk`. Windows installer builds
+also need Inno Setup (`ISCC.exe`, or pass `-Piscc=...`). The Android build also
 needs a TMDB key passed as `-PtmdbApiKey` (Gradle daemons do not inherit shell
-variables). On Windows, set `JAVA_HOME` to the JDK 21 install and run the
+variables). On Windows, set `JAVA_HOME` to the JDK 25 install and run the
 wrapper through `cmd /c` when `bash` resolves to WSL.
 
 ```sh
@@ -68,8 +69,8 @@ bash ./gradlew :shared:desktopTest
 # Desktop development run
 bash ./gradlew :desktopApp:run
 
-# Windows MSI / app-image
-bash ./gradlew :desktopApp:packageMsi -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"
+# Windows x64/ARM64 installer or app-image
+bash ./gradlew :desktopApp:packageWindowsInstaller -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"
 
 # Linux DEB and RPM (run on Linux)
 bash ./gradlew :desktopApp:packageDeb :desktopApp:packageRpm \
@@ -90,8 +91,9 @@ The Android package id is `ca.jakelandau.filmlogger`; it opens
 release in-place updates preserve the database as long as the package id and
 signing key stay unchanged.
 
-Releases publish a Windows MSI, Linux x64/ARM64 DEB and RPM, a signed Android
-APK, and an Ed25519-signed `SHA256SUMS` manifest. The client verifies the
+Releases publish Windows x64/ARM64 Inno Setup installers, Linux x64/ARM64 DEB
+and RPM, a signed Android APK, and an Ed25519-signed `SHA256SUMS` manifest. The
+client verifies the
 manifest and artifact before installing. Settings > Updates offers a Default
 (or stable) channel and a Pre-release channel. See
 [`docs/RELEASING.md`](docs/RELEASING.md) and [`AGENTS.md`](AGENTS.md) for the

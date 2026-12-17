@@ -20,7 +20,9 @@ java {
 
 dependencies {
     implementation(project(":shared"))
-    implementation(compose.desktop.currentOs)
+    implementation(libs.compose.runtime)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.ui)
     testImplementation(kotlin("test"))
 }
 
@@ -37,6 +39,13 @@ val appVersion = providers.gradleProperty("appVersion")
 val distPackageVersion = providers.gradleProperty("packageVersion")
     .orElse(appVersion.substringBefore('-').substringBefore('+'))
     .get()
+val installerArch = System.getProperty("os.arch").lowercase().let {
+    if (it.contains("aarch64") || it.contains("arm64")) "arm64" else "x64"
+}
+val numericVersion = distPackageVersion.split('.').let { parts ->
+    val numeric = parts.take(4).map { it.filter(Char::isDigit).ifEmpty { "0" } }
+    (numeric + List(4 - numeric.size) { "0" }).joinToString(".")
+}
 
 // The packaged app ships the release cdylib in its resources directory. The
 // launcher exposes that directory through `compose.application.resources.dir`;
@@ -46,7 +55,7 @@ val distPackageVersion = providers.gradleProperty("packageVersion")
 val copyDesktopNativeLib = tasks.register<Sync>("copyDesktopNativeLib") {
     from(releaseCdylib)
     // Compose's appResourcesRootDir recognizes common/<...>, <os>/<...>, and
-    // <os>-<arch>/<...>; `common` covers Windows x64 and both Linux legs.
+    // <os>-<arch>/<...>; `common` covers Windows x64/arm64 and both Linux legs.
     into(layout.buildDirectory.dir("appResources/common/native"))
     dependsOn(":shared:buildReleaseHostCdylib")
 }
@@ -59,39 +68,72 @@ tasks.matching { it.name == "prepareAppResources" }.configureEach {
 // tasks, so a cross-OS rebuild could reuse a stale image with the wrong native
 // library. Make the native library an explicit input and clean the image first.
 val appImageDir = layout.buildDirectory.dir("compose/binaries/main/app")
-tasks.matching { it.name == "createDistributable" }.configureEach {
+tasks.matching { it.name == "createDistributableImpl" }.configureEach {
     inputs.file(releaseCdylib)
     doFirst { delete(appImageDir) }
 }
 tasks.matching {
-    it.name in setOf("packageMsi", "packageDeb", "packageRpm")
+    it.name in setOf("packageWindowsInstaller", "packageDeb", "packageRpm")
 }.configureEach {
     inputs.file(releaseCdylib)
 }
 
-// jpackage's WiX UI has an optional ExitDialog checkbox but no launch action
-// wired to it. Patch the built MSI to show "Launch FilmLogger" (checked by
-// default) and start the installed exe on Finish. Runs after packageMsi on
-// Windows and is idempotent.
-val patchMsiLaunchOption = tasks.register<Exec>("patchMsiLaunchOption") {
+// Windows installers are built with Inno Setup from the jpackage app-image.
+// This keeps the x64 and ARM64 installer path independent of WiX and works on
+// ARM64 Windows with a GA ARM64 JDK.
+val packageWindowsInstaller = tasks.register<Exec>("packageWindowsInstaller") {
     group = "compose desktop"
-    description = "Adds the Launch FilmLogger checkbox to the MSI exit dialog."
+    description = "Builds the Windows Inno Setup installer from the app image."
     onlyIf { isWindows }
-    val msiDir = layout.buildDirectory.dir("compose/binaries/main/msi").get().asFile
-    commandLine(
-        "powershell",
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        file("scripts/patch-msi.ps1").absolutePath,
-        "-MsiDir",
-        msiDir.absolutePath,
-    )
-}
-tasks.matching { it.name == "packageMsi" }.configureEach {
-    finalizedBy(patchMsiLaunchOption)
+    val appImage = layout.buildDirectory.dir("compose/binaries/main/app/FilmLogger")
+    val installerDir = layout.buildDirectory.dir("compose/binaries/main/inno")
+    val script = layout.projectDirectory.file("installer/filmlogger.iss")
+    val icon = layout.projectDirectory.file("icons/filmlogger.ico")
+    val outputBase = "filmlogger-${appVersion}-windows-${installerArch}"
+    dependsOn("createDistributable")
+    inputs.dir(appImage)
+    inputs.file(script)
+    inputs.file(icon)
+    outputs.dir(installerDir)
+    doFirst {
+        val explicitIscc = providers.gradleProperty("iscc").orNull
+            ?: providers.environmentVariable("ISCC").orNull
+        val iscc = if (!explicitIscc.isNullOrBlank()) {
+            file(explicitIscc)
+        } else {
+            val roots = listOfNotNull(
+                System.getenv("ProgramFiles"),
+                System.getenv("ProgramFiles(x86)"),
+                System.getenv("LOCALAPPDATA")?.let { "$it\\Programs" },
+            )
+            roots.flatMap { root ->
+                listOf("Inno Setup 7", "Inno Setup 6").map { File(root, "$it\\ISCC.exe") }
+            }.firstOrNull { it.isFile }
+        }
+        if (iscc == null || !iscc.isFile) {
+            error("ISCC.exe not found; install Inno Setup 6/7 or pass -Piscc=/path/to/ISCC.exe")
+        }
+        val appImageDir = appImage.get().asFile
+        if (!appImageDir.isDirectory) {
+            error("Missing app image: $appImageDir")
+        }
+        val outDir = installerDir.get().asFile
+        outDir.mkdirs()
+        val args = mutableListOf(
+            iscc.absolutePath,
+            "/DAppVersion=$appVersion",
+            "/DNumericVersion=$numericVersion",
+            "/DSourceDir=${appImageDir.absolutePath}",
+            "/DOutputDir=${outDir.absolutePath}",
+            "/DOutputBaseFilename=$outputBase",
+            "/DSetupIcon=${icon.asFile.absolutePath}",
+        )
+        if (installerArch == "arm64") {
+            args += "/DArm64=1"
+        }
+        args += script.asFile.absolutePath
+        commandLine(args)
+    }
 }
 
 // Dev runs load the debug cdylib directly from the Cargo workspace target dir.
@@ -106,15 +148,9 @@ compose.desktop {
         mainClass = "ca.jakelandau.filmlogger.desktop.MainKt"
 
         nativeDistributions {
-            targetFormats(
-                *buildList {
-                    if (isWindows) add(TargetFormat.Msi)
-                    if (isLinux) {
-                        add(TargetFormat.Deb)
-                        add(TargetFormat.Rpm)
-                    }
-                }.toTypedArray(),
-            )
+            if (isLinux) {
+                targetFormats(TargetFormat.Deb, TargetFormat.Rpm)
+            }
             packageName = "FilmLogger"
             packageVersion = distPackageVersion
             description = "FilmLogger desktop client"
@@ -140,11 +176,7 @@ compose.desktop {
             }
 
             windows {
-                menuGroup = "FilmLogger"
-                shortcut = true
                 iconFile.set(project.file("icons/filmlogger.ico"))
-                // Keeps MSI upgrades in place instead of installing side by side.
-                upgradeUuid = "6f2c5b3d-5c1e-4f2a-9b7e-2f6a1d8c4e90"
             }
         }
     }

@@ -34,4 +34,16 @@ class AssetAttributionTest {
         assertTrue("`../tmdb-logo.svg`" in manifest)
         assertTrue("AGPL-3.0-or-later" in manifest)
     }
+
+    @Test
+    fun manifestHasVerifiedProvenanceAndBundledCircleFlagsLicense() {
+        val root = certIconsDir()
+        val manifest = File(root, "ATTRIBUTION.md").readText()
+        assertTrue("pending verification" !in manifest.lowercase(), "attribution manifest has unresolved entries")
+        assertTrue("HatScripts/circle-flags" in manifest)
+        assertTrue("CIRCLE_FLAGS_LICENSE.md" in manifest)
+        val license = File(root, "CIRCLE_FLAGS_LICENSE.md").readText()
+        assertTrue("MIT License" in license)
+        assertTrue("HatScripts" in license)
+    }
 }

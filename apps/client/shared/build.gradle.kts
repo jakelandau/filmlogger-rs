@@ -118,15 +118,14 @@ kotlin {
         getByName("desktopTest").dependencies {
             // Supplies the Skiko native so SVG decoding (cert icons, TMDB
             // logo) is exercised by the desktop tests, not just text layout.
-            implementation(compose.desktop.currentOs)
+            implementation(libs.compose.ui)
         }
 
         commonMain.dependencies {
-            implementation(compose.runtime)
-            implementation(compose.foundation)
-            implementation(compose.material3)
-            implementation(compose.materialIconsExtended)
-            implementation(compose.ui)
+            implementation(libs.compose.runtime)
+            implementation(libs.compose.foundation)
+            implementation(libs.compose.material3)
+            implementation(libs.compose.ui)
             implementation(libs.kotlinx.coroutines.core)
         }
 

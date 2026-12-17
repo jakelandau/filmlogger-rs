@@ -3,15 +3,17 @@
 Releases are cut from semantic-version tags (`v0.1.0`, `v0.2.0`, …).
 Pushing the tag runs `.github/workflows/release.yml`, which builds and attaches:
 
-- Windows x64 MSI (`filmlogger-<tag>-windows-x64.msi`)
+- Windows x64 and ARM64 Inno Setup installers
+  (`filmlogger-<tag>-windows-{x64,arm64}.exe`)
 - Linux x64 and ARM64 DEB and RPM
   (`filmlogger-<tag>-linux-{x64,arm64}.{deb,rpm}`)
 - Signed Android APK (`filmlogger-<tag>-android.apk`)
 - `SHA256SUMS` (SHA-256 of every published artifact)
 - `SHA256SUMS.sig` (Ed25519 signature over the checksum file)
 
-The desktop matrix builds natively on `windows-latest`, `ubuntu-22.04` (x64),
-and `ubuntu-22.04-arm` (ARM64). The release job downloads every artifact,
+The desktop matrix builds natively on `windows-latest` (x64),
+`windows-11-arm` (ARM64), `ubuntu-22.04` (x64), and `ubuntu-22.04-arm`
+(ARM64). The release job downloads every artifact,
 computes the checksums, signs them, and publishes the release last. The client
 never installs an artifact whose signature or hash check fails.
 
@@ -27,6 +29,28 @@ before a tag is cut.
 Agents may push **prerelease** tags only (for example `v0.1.0-beta.3`); stable
 tags and stable releases are cut by a maintainer. The agent procedure lives in
 `AGENTS.md`.
+
+## Windows installers and ARM64
+
+Windows packaging uses `jpackage --type app-image` plus Inno Setup, not
+jpackage's WiX MSI output. This avoids depending on JDK-8361207 (openjdk/jdk PR
+26093), which added native ARM64 MSI packaging only to OpenJDK master (JDK 29
+development) and is not in a GA JDK yet. Both Windows architectures use the
+same path:
+
+- x64: `windows-latest` with Eclipse Temurin 25 LTS.
+- ARM64: `windows-11-arm` with Microsoft Build of OpenJDK 25 LTS; JNA, Skiko,
+  and the Rust core all ship ARM64 binaries.
+- Both build the jpackage app image, then compile
+  `apps/client/desktopApp/installer/filmlogger.iss` with Inno Setup
+  (`ISCC.exe`, preinstalled on the GitHub Windows runners).
+
+The installers are unsigned (no Authenticode certificate yet), but the update
+manifest is signed and verified. The fixed Inno Setup `AppId` keeps upgrades in
+place; do not change it without testing an upgrade over an installed copy.
+Prerelease builds from before the Inno Setup transition were MSI packages and
+must be uninstalled manually once before installing an Inno Setup build, because
+their updater looks only for `.msi` assets.
 
 ## GitHub Actions secrets
 
@@ -110,17 +134,19 @@ openssl pkeyutl -sign -rawin \
    downloaded or installed until the user confirms.
 3. On confirmation, download `SHA256SUMS` and `SHA256SUMS.sig`; verify the
    Ed25519 signature with the embedded public key.
-4. Select the artifact for the host (Windows x64 MSI, Linux DEB/RPM for the
-   running distro family, or Android APK), download it, and verify its SHA-256.
+4. Select the artifact for the host (Windows x64/ARM64 Inno Setup installer,
+   Linux DEB/RPM for the running distro family, or Android APK), download it,
+   and verify its SHA-256.
 5. Install:
-   - Windows: launch one elevated helper that waits for the app to exit,
-     uninstalls the installed MSI product, then runs the new MSI with
-     `msiexec /i <file> /passive /norestart` (both runs append to
-     `<cache>/updates/update.log`). After a successful install the helper
-     launches the installed executable through `explorer.exe`, so the new app
-     opens at the signed-in user's normal integrity level. Prereleases share
-     the MSI ProductVersion, so every prerelease MSI carries the same
-     ProductCode; a plain `/i` would be a same-product maintenance no-op.
+   - Windows: launch one elevated helper that waits for the app to exit, then
+     runs the new Inno Setup installer with
+     `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS`
+     (`/LOG=<file>` writes `<cache>/updates/update.log`). Inno Setup replaces
+     the installed files using its fixed `AppId`, so no MSI uninstall-first
+     step is needed. After a successful install the helper finds the installed
+     executable through the uninstall registry (`InstallLocation`) and launches
+     it through `explorer.exe`, so the new app opens at the signed-in user's
+     normal integrity level.
    - Linux: hand the verified package to `xdg-open`; the app never invokes
      `sudo`/`pkexec`.
    - Android: open the system APK installer; Android verifies the APK
@@ -137,17 +163,17 @@ Tags with a semver prerelease suffix, such as `v0.1.0-beta.1`, build the same
 assets but publish a GitHub prerelease. Prereleases are excluded from
 `/releases/latest`, so default-channel clients do not see them.
 
-Desktop packaging has stricter version rules than the app version: the Windows
-MSI version is normalized to the numeric base (`0.1.0`) and Linux packages use
-a tilde prerelease (`0.1.0~beta.1`) so DEB and RPM accept it. The compiled
+Desktop packaging has stricter version rules than the app version: Windows
+installer `VersionInfoVersion` is normalized to the numeric base (`0.1.0.0`)
+while `AppVersion` and the filename retain the full tag version; Linux packages
+use a tilde prerelease (`0.1.0~beta.1`) so DEB and RPM accept it. The compiled
 `APP_VERSION` and Android `versionName` retain the full tag version.
 
-Every prerelease therefore shares the MSI ProductVersion and ProductCode. The
-updater removes the installed product before installing a new MSI so the
-resulting package always lands cleanly. A build that predates that behavior
-(`v0.1.0-beta.3` and earlier) cannot install a same-version MSI over itself:
-uninstall FilmLogger first, then run the new MSI once. Later updates go through
-the app.
+Prerelease builds from before the Inno Setup transition were MSI packages with
+an updater that only selected `.msi` assets. Users on those builds need a
+one-time manual uninstall/reinstall to move to the Inno Setup installer; later
+updates go through the app. They should not install over the old MSI without
+removing it first, to avoid leaving conflicting uninstall entries.
 
 To test a prerelease, push a tag such as `v0.1.0-beta.1`, download the Android
 APK from the prerelease assets, and select Settings > Updates > Update channel >
@@ -170,20 +196,18 @@ the normalized numeric or tilde version described above. For a prerelease, use
 a tag such as `v0.1.0-beta.1`; that is the only variant an agent may push (see
 `AGENTS.md`), while a stable tag requires a maintainer.
 
-## Windows MSI
+## Windows installer
 
-The Compose Desktop plugin uses jpackage and downloads WiX 3.11 automatically.
-The MSI is unsigned (no Authenticode certificate yet), but the update manifest
-is signed and verified. The `upgradeUuid` in
-`apps/client/desktopApp/build.gradle.kts` keeps upgrades in place; do not change
-it without testing an upgrade over an installed copy.
-
-After `packageMsi`, the `patchMsiLaunchOption` finalizer runs
-`apps/client/desktopApp/scripts/patch-msi.ps1` against the built MSI. It adds
-the "Launch FilmLogger" checkbox to jpackage's ExitDialog (checked by default)
-and a `LaunchFilmLogger` async custom action published on Finish, so a manual
-full-UI install or upgrade can start the app immediately. The in-app updater
-uses `msiexec /passive`, which has no ExitDialog and therefore no checkbox.
+The Compose Desktop plugin creates the jpackage app image; no WiX toolchain is
+used. `:desktopApp:packageWindowsInstaller` compiles
+`apps/client/desktopApp/installer/filmlogger.iss` with Inno Setup 6.7+/7 to
+produce `filmlogger-<version>-windows-<arch>.exe` (or pass `-Piscc=...` to
+select `ISCC.exe`). The installer requires administrator elevation, installs to
+`Program Files\FilmLogger`, creates a Start menu shortcut, writes an
+`InstallLocation` value in its uninstall registry key, and offers a
+checked-by-default "Launch FilmLogger" post-install checkbox for interactive
+installs. Silent updates skip that checkbox and the updater helper relaunches
+the app through `explorer.exe`.
 
 ## macOS
 

@@ -66,6 +66,51 @@ jobs:
         if: matrix.label == 'macos'
         run: bash apps/swift-client/scripts/test.sh
 
+  msrv:
+    name: Rust MSRV (1.89)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.89.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v1-rust-msrv
+      - name: Check workspace on minimum supported Rust
+        run: cargo check --workspace --all-targets
+
+  audit:
+    name: Rust security audit
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit@0.23.0
+      - name: Audit Cargo.lock
+        run: cargo audit
+
+  reports:
+    name: Dependency reports
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: android-actions/setup-android@v4
+      - name: Install Android platform for configuration
+        run: sdkmanager --install "platforms;android-37.1" "build-tools;37.0.0"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Generate dependency and license reports
+        run: bash scripts/generate-dependency-reports.sh build/reports/third-party
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dependency-reports
+          path: build/reports/third-party
+
   client:
     name: Compose client (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
@@ -74,19 +119,32 @@ jobs:
       matrix:
         include:
           # Linux uses the release host (22.04, glibc 2.35) so the packaged
-          # runtime is exercised on the oldest supported glibc.
+          # runtime is exercised on the oldest supported glibc. Windows x64
+          # uses Temurin; Windows ARM64 needs the Microsoft Build of OpenJDK
+          # because Temurin does not publish Windows ARM64 binaries.
           - os: windows-latest
             label: windows-x64
+            java-distribution: temurin
+            java-arch: x64
+          - os: windows-11-arm
+            label: windows-arm64
+            java-distribution: microsoft
+            java-arch: aarch64
           - os: ubuntu-22.04
             label: linux-x64
+            java-distribution: temurin
+            java-arch: x64
           - os: ubuntu-22.04-arm
             label: linux-arm64
+            java-distribution: temurin
+            java-arch: aarch64
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
-          distribution: temurin
-          java-version: 21
+          distribution: ${{ matrix.java-distribution }}
+          java-version: '25'
+          architecture: ${{ matrix.java-arch }}
       - uses: android-actions/setup-android@v4
       - name: Install Android platform for configuration
         run: sdkmanager --install "platforms;android-37.1" "build-tools;37.0.0"
@@ -120,11 +178,22 @@ jobs:
         working-directory: apps/client
         shell: pwsh
         run: |
+          $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) {
+            $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, "$env:LOCALAPPDATA\Programs") |
+              Where-Object { $_ }
+            $iscc = $roots |
+              ForEach-Object { Join-Path $_ 'Inno Setup 7\ISCC.exe'; Join-Path $_ 'Inno Setup 6\ISCC.exe' } |
+              Where-Object { Test-Path $_ } |
+              Select-Object -First 1
+          }
+          if (-not $iscc) { throw "Inno Setup compiler (ISCC.exe) was not found" }
           ./gradlew.bat :shared:desktopTest :desktopApp:test `
-            :desktopApp:createDistributable `
+            :desktopApp:packageWindowsInstaller `
             "-PappVersion=0.0.0" `
             "-PtmdbApiKey=$env:TMDB_API_KEY" `
-            "-PcargoBin=$((Get-Command cargo).Source)"
+            "-PcargoBin=$((Get-Command cargo).Source)" `
+            "-Piscc=$iscc"
 
   android:
     name: Android debug APK
@@ -134,7 +203,7 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 21
+          java-version: '25'
       - uses: android-actions/setup-android@v4
       - uses: dtolnay/rust-toolchain@stable
         with:

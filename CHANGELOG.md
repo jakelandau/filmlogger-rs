@@ -12,16 +12,16 @@ example `## [0.1.0] - 2026-11-15`.
 
 ### Added
 
-- One Compose Multiplatform client for Android and desktop (Windows x64 and
-  Linux x64/ARM64), sharing every screen, string, filter, statistic, and format
-  helper.
+- One Compose Multiplatform client for Android and desktop (Windows x64/ARM64
+  and Linux x64/ARM64), sharing every screen, string, filter, statistic, and
+  format helper.
 - A responsive shell: bottom navigation at phone width, a navigation rail on
   tablets and desktop windows.
 - Signed client updates: the release publishes `SHA256SUMS` and an Ed25519
-  `SHA256SUMS.sig`; the client verifies both before installing a Windows MSI,
-  Linux DEB/RPM, or Android APK.
-- Linux x64/ARM64 `.deb` and `.rpm` packages and a Windows x64 MSI release
-  pipeline.
+  `SHA256SUMS.sig`; the client verifies both before installing a Windows
+  installer, Linux DEB/RPM, or Android APK.
+- Linux x64/ARM64 `.deb` and `.rpm` packages and Windows x64/ARM64 Inno Setup
+  installer release pipelines.
 - SQLite schema v3 with a `films` table for metadata, favorites, and user state,
   plus migrations from the original single-table watch log.
 - Film library and per-film pages on desktop and Android, including viewing
@@ -48,16 +48,17 @@ example `## [0.1.0] - 2026-11-15`.
 - A Stats breakdown of distinct seen films by their age rating for the board
   selected in Settings, including an unrated bucket.
 - Native desktop database import/export dialogs and backup-based export/import.
-- CI for the Rust core, Compose client, and Android APK on Windows x64 and
-  Linux x64/ARM64 (with Rust tests also on macOS), plus tagged-release builds
-  for Windows x64 and Linux x64/ARM64 and a signed Android release APK.
+- CI for the Rust core, Compose client, and Android APK on Windows x64/ARM64
+  and Linux x64/ARM64 (with Rust tests also on macOS), plus tagged-release
+  builds for Windows x64/ARM64 and Linux x64/ARM64 and a signed Android release
+  APK.
 - Linux DEB and RPM packages are built on Ubuntu 22.04 (glibc 2.35), so they run
   on the oldest supported LTS and newer distributions rather than requiring a
   recent glibc.
 - Automatic update checks on launch, plus manual “Check for Updates” buttons
   on desktop and Android. Releases publish an Ed25519-signed `SHA256SUMS`
   manifest; the client verifies the signature and artifact hash before
-  installing the MSI, DEB/RPM, or APK.
+  installing the Windows installer, DEB/RPM, or APK.
 - An update-channel setting: Default follows stable releases, while Pre-release
   also includes prereleases and uses semantic-version precedence to upgrade a
   beta to the stable release later.
@@ -102,17 +103,30 @@ example `## [0.1.0] - 2026-11-15`.
   url 2.5.9, rustix 1.1.6, serde 1.0.230, and tokio 1.54.2; Gradle 9.9.4, AGP
   9.5.3, Compose Multiplatform 1.13.0 with Coil 3.7.0, JNA 5.19.1, AndroidX
   Core KTX 1.19.1, and AndroidX Activity Compose 1.13.0.
+- Moved the client build and desktop runtime to JDK 25 LTS (Temurin on
+  x64/Linux, Microsoft Build of OpenJDK on Windows ARM64), verified Android
+  builds on JDK 25, and updated the CI/release toolchain accordingly.
+- Replaced jpackage's Windows MSI/WiX packaging with Inno Setup installers for
+  both x64 and ARM64, including Windows ARM64 app-image builds and in-app
+  updates; prerelease MSI installs need a one-time manual uninstall/reinstall to
+  move to the Inno Setup installer.
 - Settings credits and `THIRD_PARTY.md` now record bundled runtimes (JDK,
   Skiko/Skia), the TLS/PKI stack, and resolved shipped transitive components,
   and the Android compile SDK is 37.1 for current AndroidX/Compose/Coil
   metadata.
+- Removed the deprecated Material Icons Extended dependency; navigation, back,
+  add, info, settings, search, and list icons are bundled as `ImageVector`
+  artwork in `AppIcons.kt`, and Compose dependencies use explicit version-catalog
+  coordinates without plugin DSL deprecation warnings.
 - Android and desktop now render the same shared Compose UI and use the same
   shared Kotlin logic; only native chrome, widgets, and platform seams differ.
-- Desktop packaging moved from Tauri to the JDK's jpackage (MSI, DEB, RPM) and
-  no longer depends on a webview or system WebKit.
+- Desktop packaging moved from Tauri to jpackage app-image packaging plus Inno
+  Setup Windows installers, DEB, and RPM, and no longer depends on a webview or
+  system WebKit.
 - Update checks use the GitHub latest-release API with a signed SHA-256
-  manifest; Android keeps its in-place APK installer, Windows runs the MSI and
-  exits, and Linux hands a verified package to `xdg-open`.
+  manifest; Android keeps its in-place APK installer, Windows runs the Inno
+  Setup installer silently and exits, and Linux hands a verified package to
+  `xdg-open`.
 - The project is now licensed under **AGPL-3.0-or-later** instead of
   LGPL-3.0-or-later, so hosting a modified copy as a network service requires
   offering its source to that service's users. Every shipped dependency is
@@ -211,9 +225,18 @@ example `## [0.1.0] - 2026-11-15`.
   Windows/Linux x64 only, and drops redundant Rust platform rows and the empty
   Android unit-test task.
 - A per-asset attribution manifest under `cert-icons/ATTRIBUTION.md`, linked
-  from `THIRD_PARTY.md` and checked by `AssetAttributionTest`, tracks bundled
-  rating/flag artwork, the project-authored not-rated placeholder, and the TMDB
-  logo.
+  from `THIRD_PARTY.md` and checked by `AssetAttributionTest`, records verified
+  source/author/license metadata for all 181 official rating symbols (180 from
+  Wikimedia Commons and `my_u.svg` from English Wikipedia), the MIT-licensed
+  `HatScripts/circle-flags` source for all 52 country/region flags (with
+  license text in `CIRCLE_FLAGS_LICENSE.md`), the project-authored not-rated
+  placeholder, and the TMDB logo.
+- Pre-migration database backups: opening an older-schema database writes a
+  consistent SQLite backup beside it before migrating, keeps the three newest
+  backups, and reports the backup path if migration fails.
+- CI now enforces the Rust 1.89 MSRV, runs RustSec `cargo audit` with a
+  documented build-only advisory exception, and uploads generated Rust/Gradle
+  dependency and license reports as an artifact.
 
 ### Removed
 
@@ -232,6 +255,8 @@ example `## [0.1.0] - 2026-11-15`.
   `publicHeadersPath`, unblocking the Apple compatibility CI smoke test.
 - Stored chrono-era watch-log JSON and RFC 3339 FFI timestamps remain readable
   after the Jiff migration, with explicit compatibility tests.
+- Updated the yanked `pin-project-lite` 0.2.17 transitive crate to 0.2.19,
+  caught by the new RustSec audit gate.
 - Invalid database imports no longer replace the live database.
 - Exporting over the live database path is rejected instead of deleting it.
 - Deleting a viewing correctly recounts the remaining viewings as rewatches or

@@ -10,12 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -69,10 +63,10 @@ internal val CompactWidth = 600.dp
 private data class MainNavItem(val tab: Int, val label: String, val icon: ImageVector)
 
 private val MainNavItems = listOf(
-    MainNavItem(TABS_LOGS, "Logs", Icons.AutoMirrored.Filled.List),
+    MainNavItem(TABS_LOGS, "Logs", AppIcons.NavList),
     MainNavItem(TABS_FILMS, "Films", AppIcons.FilmStrip),
-    MainNavItem(TABS_STATS, "Stats", Icons.Filled.Info),
-    MainNavItem(TABS_SETTINGS, "Settings", Icons.Filled.Settings),
+    MainNavItem(TABS_STATS, "Stats", AppIcons.Info),
+    MainNavItem(TABS_SETTINGS, "Settings", AppIcons.Settings),
 )
 
 /** The whole app: logger lifetime, bottom navigation, and the active view. */
@@ -269,7 +263,7 @@ fun MainScreen() {
                             if (showBack) {
                                 IconButton(onClick = { goBack() }) {
                                     Icon(
-                                        Icons.AutoMirrored.Filled.ArrowBack,
+                                        AppIcons.ArrowBack,
                                         contentDescription = "Back",
                                     )
                                 }
@@ -304,7 +298,7 @@ fun MainScreen() {
                                 tab = TABS_ADD
                             },
                         ) {
-                            Icon(Icons.Filled.Add, contentDescription = "Add a film")
+                            Icon(AppIcons.Add, contentDescription = "Add a film")
                         }
                     }
                 },

@@ -462,16 +462,20 @@ uses the Actions run number as `versionCode`.
 Updaters: the client reads the GitHub latest-release API from `GitHubUpdater.kt`
 (`REPO = "jakelandau/filmlogger-rs"`). `UpdateInstaller.checkForUpdate` only
 looks up the release and selects the host artifact; nothing is downloaded until
-the user confirms in the "Update available" dialog (`Download & Install` /
+the user confirms in the "Update available" dialog (`Download update` /
 `Not now`). Both the startup check and Settings > Check for Updates open that
-dialog (Android shows it too), and installing verifies the Ed25519 signature
-over `SHA256SUMS` and the artifact SHA-256 before launching the installer:
-Windows launches one elevated helper that waits for the client to exit, runs
-the new Inno Setup installer silently (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART
-/CLOSEAPPLICATIONS /LOG=<update.log>`), then finds the installed executable
-through the uninstall registry (`InstallLocation`) and relaunches it through
-`explorer.exe` at the user's normal integrity level; Linux hands the DEB/RPM
-to `xdg-open`; and Android opens the system APK installer. Inno Setup keys
+dialog (Android shows it too). On desktop, downloading verifies the Ed25519
+signature over `SHA256SUMS` and the artifact SHA-256 before launching the
+installer: Windows launches one elevated helper that waits for the client to
+exit, runs the new Inno Setup installer silently (`/VERYSILENT
+/SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /LOG=<update.log>`), then finds
+the installed executable through the uninstall registry (`InstallLocation`)
+and relaunches it through `explorer.exe` at the user's normal integrity level;
+Linux hands the DEB/RPM to `xdg-open`. Android opens the release APK URL in the
+browser and the user installs it there; the app must not declare
+`REQUEST_INSTALL_PACKAGES` or invoke the package installer itself, because
+Play Protect treats sideloaded self-installing APKs as likely harmful.
+Inno Setup keys
 updates by a fixed AppId, so Windows updates replace the installed files
 without an MSI uninstall-first step. The installer's postinstall `[Run]` entry
 provides the checked-by-default "Launch FilmLogger" checkbox for interactive

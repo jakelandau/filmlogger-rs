@@ -489,7 +489,7 @@ fun MainScreen() {
                             }
                             updateInstalling -> {
                                 Spacer(Modifier.height(8.dp))
-                                Text("Downloading and installing…")
+                                Text("Preparing update…")
                             }
                             updateError != null -> {
                                 Spacer(Modifier.height(8.dp))
@@ -509,7 +509,7 @@ fun MainScreen() {
                             onClick = { installPendingUpdate(update) },
                             enabled = !updateInstalling,
                         ) {
-                            Text(if (updateInstalling) "Installing…" else "Download & Install")
+                            Text(if (updateInstalling) "Working…" else "Download update")
                         }
                     }
                 },

@@ -124,9 +124,9 @@ example `## [0.1.0] - 2026-11-15`.
   Setup Windows installers, DEB, and RPM, and no longer depends on a webview or
   system WebKit.
 - Update checks use the GitHub latest-release API with a signed SHA-256
-  manifest; Android keeps its in-place APK installer, Windows runs the Inno
-  Setup installer silently and exits, and Linux hands a verified package to
-  `xdg-open`.
+  manifest; Android opens the release APK download in the browser for the
+  system installer, Windows runs the Inno Setup installer silently and exits,
+  and Linux hands a verified package to `xdg-open`.
 - The project is now licensed under **AGPL-3.0-or-later** instead of
   LGPL-3.0-or-later, so hosting a modified copy as a network service requires
   offering its source to that service's users. Every shipped dependency is
@@ -251,6 +251,10 @@ example `## [0.1.0] - 2026-11-15`.
 
 ### Fixed
 
+- Android release APKs no longer declare `REQUEST_INSTALL_PACKAGES` or launch
+  the system APK installer in-app. Updates open the release APK download in the
+  browser so Google Play Protect does not flag sideloaded builds as potentially
+  harmful self-updaters.
 - The macOS Swift package manifest now declares its C target `sources` before
   `publicHeadersPath`, unblocking the Apple compatibility CI smoke test.
 - Stored chrono-era watch-log JSON and RFC 3339 FFI timestamps remain readable

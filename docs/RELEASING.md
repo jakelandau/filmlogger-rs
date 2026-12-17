@@ -14,8 +14,10 @@ Pushing the tag runs `.github/workflows/release.yml`, which builds and attaches:
 The desktop matrix builds natively on `windows-latest` (x64),
 `windows-11-arm` (ARM64), `ubuntu-22.04` (x64), and `ubuntu-22.04-arm`
 (ARM64). The release job downloads every artifact,
-computes the checksums, signs them, and publishes the release last. The client
-never installs an artifact whose signature or hash check fails.
+computes the checksums, signs them, and publishes the release last. The desktop
+client never installs an artifact whose signature or hash check fails; on
+Android the browser downloads the APK and Android verifies its signing
+certificate before installing.
 
 ## Linux compatibility
 
@@ -129,14 +131,14 @@ openssl pkeyutl -sign -rawin \
    equal versions. A stable release outranks its prereleases, so a
    `v0.1.0-beta.1` install upgrades to `v0.1.0` when both exist. The startup
    check only looks up the release; when a newer version exists, the app shows
-   an "Update available" dialog with `Download & Install` and `Not now`. The
+   an "Update available" dialog with `Download update` and `Not now`. The
    Settings > Check for Updates button opens the same dialog. Nothing is
    downloaded or installed until the user confirms.
-3. On confirmation, download `SHA256SUMS` and `SHA256SUMS.sig`; verify the
-   Ed25519 signature with the embedded public key.
-4. Select the artifact for the host (Windows x64/ARM64 Inno Setup installer,
-   Linux DEB/RPM for the running distro family, or Android APK), download it,
-   and verify its SHA-256.
+3. On desktop, confirmation downloads `SHA256SUMS` and `SHA256SUMS.sig` and
+   verifies the Ed25519 signature with the embedded public key.
+4. On desktop, select the artifact for the host (Windows x64/ARM64 Inno Setup
+   installer or Linux DEB/RPM for the running distro family), download it, and
+   verify its SHA-256.
 5. Install:
    - Windows: launch one elevated helper that waits for the app to exit, then
      runs the new Inno Setup installer with
@@ -149,8 +151,12 @@ openssl pkeyutl -sign -rawin \
      normal integrity level.
    - Linux: hand the verified package to `xdg-open`; the app never invokes
      `sudo`/`pkexec`.
-   - Android: open the system APK installer; Android verifies the APK
-     signature.
+   - Android: open the release APK URL in the browser; the browser downloads
+     it and the user installs it through Android's installer, which verifies
+     the APK signing certificate. The app must not declare
+     `REQUEST_INSTALL_PACKAGES` or launch the package installer itself, or
+     Play Protect flags sideloaded builds as potentially harmful
+     self-updaters.
 
 The update channel is stored in Settings as `update_channel` (`stable` or
 `prerelease`). The startup check stays silent when there is no update or the

@@ -6,7 +6,7 @@ import uniffi.filmlogger_rs_ffi.UpdateChannel
  * A newer release that can be downloaded and installed.
  *
  * The release's checksum manifest and signature URLs travel with the update so
- * downloading can verify them without another API round trip.
+ * desktop downloading can verify them without another API round trip.
  */
 data class AvailableUpdate(
     val version: String,
@@ -44,10 +44,12 @@ interface UpdateInstaller {
     suspend fun checkForUpdate(channel: UpdateChannel): UpdateAvailability
 
     /**
-     * Download, verify, and install [update], returning a status message.
+     * Start the platform's update handoff for [update], returning a status message.
      *
-     * On Windows this launches the elevated installer and exits the process.
-     * Blocking network/disk I/O: call from `Dispatchers.IO`.
+     * Windows downloads, verifies, and launches the elevated installer and exits
+     * the process; Linux downloads, verifies, and hands the package to
+     * `xdg-open`; Android opens the download in the browser for the user to
+     * install there.
      */
     suspend fun installUpdate(update: AvailableUpdate): String
 }

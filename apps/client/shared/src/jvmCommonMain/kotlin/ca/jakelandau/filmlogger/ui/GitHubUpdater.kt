@@ -17,7 +17,7 @@ enum class UpdateArtifactKind(
     val suffixes: List<String>,
     val archTokens: List<String>,
 ) {
-    WINDOWS_MSI(listOf(".msi"), listOf("x64")),
+    WINDOWS_INSTALLER(listOf(".exe"), listOf("x64", "arm64")),
     LINUX_DEB(listOf(".deb"), listOf("x64", "arm64")),
     LINUX_RPM(listOf(".rpm"), listOf("x64", "arm64")),
     ANDROID_APK(listOf(".apk"), emptyList()),

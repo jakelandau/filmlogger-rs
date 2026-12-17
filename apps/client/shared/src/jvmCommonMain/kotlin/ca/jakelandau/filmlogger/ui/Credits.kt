@@ -41,7 +41,10 @@ internal val CREDIT_GROUPS = listOf(
     CreditGroup(
         "Shipped runtime",
         listOf(
-            Credit("Eclipse Temurin / OpenJDK 21 runtime", "GPL-2.0-with-Classpath-Exception"),
+            Credit(
+                "Eclipse Temurin / Microsoft Build of OpenJDK 25 LTS runtime",
+                "GPL-2.0-with-Classpath-Exception",
+            ),
             Credit("Skiko (Compose Desktop graphics)", "Apache-2.0"),
             Credit("Skia (via Skiko)", "BSD-3-Clause"),
         ),
@@ -59,9 +62,10 @@ internal val CREDIT_GROUPS = listOf(
         "Assets and data",
         listOf(
             Credit(
-                "Official rating symbols and country flags",
+                "Official rating symbols",
                 "Wikimedia Commons contributors (individual file licenses)",
             ),
+            Credit("Country and region flags (circle-flags)", "MIT"),
             Credit(
                 "Not-rated placeholder artwork",
                 "FilmLogger contributors (AGPL-3.0-or-later)",

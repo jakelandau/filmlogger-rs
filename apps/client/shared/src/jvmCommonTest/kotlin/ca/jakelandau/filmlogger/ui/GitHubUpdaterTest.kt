@@ -11,8 +11,8 @@ import org.bouncycastle.crypto.signers.Ed25519Signer
 
 class GitHubUpdaterTest {
     private val assets = listOf(
-        "filmlogger-v0.2.0-windows-x64.msi",
-        "filmlogger-v0.2.0-windows-arm64.msi",
+        "filmlogger-v0.2.0-windows-x64.exe",
+        "filmlogger-v0.2.0-windows-arm64.exe",
         "filmlogger-v0.2.0-linux-x64.deb",
         "filmlogger-v0.2.0-linux-arm64.deb",
         "filmlogger-v0.2.0-linux-x64.rpm",
@@ -25,8 +25,16 @@ class GitHubUpdaterTest {
     @Test
     fun selectsTheWindowsArtifactForX64() {
         assertEquals(
-            "filmlogger-v0.2.0-windows-x64.msi",
-            GitHubUpdater.selectAsset(assets, UpdateArtifactKind.WINDOWS_MSI, "x64"),
+            "filmlogger-v0.2.0-windows-x64.exe",
+            GitHubUpdater.selectAsset(assets, UpdateArtifactKind.WINDOWS_INSTALLER, "x64"),
+        )
+    }
+
+    @Test
+    fun selectsTheWindowsArtifactForArm64() {
+        assertEquals(
+            "filmlogger-v0.2.0-windows-arm64.exe",
+            GitHubUpdater.selectAsset(assets, UpdateArtifactKind.WINDOWS_INSTALLER, "arm64"),
         )
     }
 
@@ -56,16 +64,16 @@ class GitHubUpdaterTest {
 
     @Test
     fun missingArchitectureReturnsNothing() {
-        assertNull(GitHubUpdater.selectAsset(assets, UpdateArtifactKind.WINDOWS_MSI, "arm64"))
+        assertNull(GitHubUpdater.selectAsset(assets, UpdateArtifactKind.WINDOWS_INSTALLER, "x86"))
     }
 
     @Test
     fun parsesChecksumLinesAndStarPrefixes() {
         val parsed = GitHubUpdater.parseChecksums(
-            "abc123  film.apk\ndef456 *film.msi\nnot-a-line\n".toByteArray(),
+            "abc123  film.apk\ndef456 *film.exe\nnot-a-line\n".toByteArray(),
         )
         assertEquals("abc123", parsed["film.apk"])
-        assertEquals("def456", parsed["film.msi"])
+        assertEquals("def456", parsed["film.exe"])
         assertEquals(2, parsed.size)
     }
 

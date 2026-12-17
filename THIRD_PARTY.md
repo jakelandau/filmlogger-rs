@@ -53,14 +53,17 @@ Materially shipped Rust transitive components (pinned by `Cargo.lock`):
 | Hyper / HTTP stack (`hyper`, `hyper-util`, `http`, `http-body`, `http-body-util`, `tower-http`) | hyper 1.12.0; hyper-util 0.1.21; http 1.5.0; http-body 1.1.0; http-body-util 0.1.5; tower-http 0.6.11 | MIT / MIT OR Apache-2.0 |
 | Hyper-rustls / rustls PKI (`hyper-rustls`, `rustls-pki-types`, `rustls-webpki`, `untrusted`) | 0.27.10; 1.15.1; 0.103.16; 0.9.0 | Apache-2.0 OR ISC OR MIT / MIT OR Apache-2.0 / ISC |
 | URL / IDN / URL encoding (`url`, `idna`, `serde_urlencoded`, `idna_adapter`) | url 2.5.9; idna 1.1.0; serde_urlencoded 0.7.1; idna_adapter 1.2.1 | MIT OR Apache-2.0 / MIT/Apache-2.0 |
-| `bytes`, `futures-util`, `futures-core`, `futures-sink`, `futures-task` | bytes 1.12.1; futures-* 0.3.34 | MIT / MIT OR Apache-2.0 |
+| `bytes`, `futures-util`, `futures-core`, `futures-sink`, `futures-task`, `pin-project-lite` | bytes 1.12.1; futures-* 0.3.34; pin-project-lite 0.2.19 | MIT / MIT OR Apache-2.0 / Apache-2.0 OR MIT |
 | Cryptography helpers (`zeroize`, `subtle`, `getrandom`, `ring`) | zeroize 1.9.1; subtle 2.6.1; getrandom 0.2.17 / 0.4.3; ring 0.17.14 | Apache-2.0 OR MIT / BSD-3-Clause / MIT OR Apache-2.0 / Apache-2.0 AND ISC |
 | `jiff-core`, `jiff-tzdb`, `jiff-tzdb-platform`, `portable-atomic` | Jiff 1.1.1 / jiff-tzdb 1.0.0; portable-atomic 1.15.0 | Unlicense OR MIT / MIT OR Apache-2.0 |
 | `smallvec`, `once_cell`, `cfg-if`, `log`, `parking_lot`, `mio`, `socket2` and other small runtime helpers | resolved in `Cargo.lock` | permissive (MIT / MIT OR Apache-2.0 / BSD-3-Clause) |
 
-There is no generated SBOM/license report yet; `cargo tree` and `Cargo.lock`
-are the source for a future automated report (see the CI follow-up in
-`AGENTS.md`).
+CI runs `cargo audit` against `Cargo.lock` using `.cargo/audit.toml`; the only
+ignored advisory is the build-only `basic-toml` note below. Generated dependency
+and license reports are produced by `scripts/generate-dependency-reports.sh`
+and uploaded as the `dependency-reports` CI artifact (`cargo-metadata.json`,
+`cargo-tree.txt`, `rust-licenses.tsv`, and `gradle-dependencies.txt`). They are
+build outputs and are not committed.
 
 Test-only Rust dependencies (not shipped):
 
@@ -93,9 +96,8 @@ The client at `apps/client` reuses the Rust core through the
 | Library | Version | License | Source / license link |
 |---|---:|---|---|
 | Kotlin | 2.5.0 | Apache-2.0 | <https://github.com/JetBrains/kotlin/blob/master/license/LICENSE.txt> |
-| Compose Multiplatform (runtime, foundation, ui, animation, material3, icons) | 1.13.0 plugin | Apache-2.0 | <https://github.com/JetBrains/compose-multiplatform/blob/master/LICENSE> |
+| Compose Multiplatform (runtime, foundation, ui, animation, material3) | 1.13.0 plugin | Apache-2.0 | <https://github.com/JetBrains/compose-multiplatform/blob/master/LICENSE> |
 | Compose Material3 (resolved artifact) | 1.9.0 desktop (`org.jetbrains.compose.material3:material3`) / 1.4.0 Android (`androidx.compose.material3:material3`) | Apache-2.0 | <https://github.com/JetBrains/compose-multiplatform/blob/master/LICENSE> |
-| Material Icons Core / Extended (resolved artifacts) | 1.7.3 desktop CMP / 1.7.6 AndroidX | Apache-2.0 | <https://github.com/JetBrains/compose-multiplatform/blob/master/LICENSE> |
 | AndroidX Activity Compose | 1.13.0 | Apache-2.0 | <https://developer.android.com/jetpack/androidx/releases/activity> |
 | AndroidX Core KTX | 1.19.1 | Apache-2.0 | <https://developer.android.com/jetpack/androidx/releases/core> |
 | kotlinx.coroutines | 1.11.0 | Apache-2.0 | <https://github.com/Kotlin/kotlinx.coroutines/blob/master/LICENSE.txt> |
@@ -121,11 +123,12 @@ Materially shipped transitive Kotlin/JVM components resolved for the client:
 | Skia (native graphics library inside Skiko) | bundled by Skiko 0.156.1 | BSD-3-Clause |
 
 Coil 3.7.0 requires the Compose 1.13 dependency line and moves together with
-Compose Multiplatform 1.13.0. Material Icons Extended is pinned to the
-deprecated 1.7.3 artifact by the Compose plugin (1.7.6 on the AndroidX side);
-it still resolves and builds, with migration to Material Symbols or bundled
-vectors deferred. JNA is `compileOnly` in the shared source set and supplied at
-runtime by each target (jar 5.19.1 on desktop, AAR 5.19.1 on Android).
+Compose Multiplatform 1.13.0. Compose runtime, foundation, ui, and material3
+coordinates are declared explicitly in the version catalog; the deprecated
+Material Icons Core/Extended artifacts are no longer dependencies because the
+small set of UI icons is bundled as `ImageVector` artwork in `AppIcons.kt`.
+JNA is `compileOnly` in the shared source set and supplied at runtime by each
+target (jar 5.19.1 on desktop, AAR 5.19.1 on Android).
 
 ## Bundled runtimes
 
@@ -161,6 +164,7 @@ packages:
 | Android Gradle Plugin (AGP) | 9.5.3 | Android build |
 | JDK 21 build toolchain | JDK 21 (full JDK with `jpackage` for packaging) | Compile and package JVM apps |
 | Android SDK / NDK | platform-tools; compile SDK 37.1; NDK 30.0.15729638 | Android SDK/NDK |
+| `cargo-audit` | cargo-audit 0.23.0 (CI security audit) | Audit `Cargo.lock` against RustSec advisories |
 | `cargo-ndk` | cargo-ndk 4.x | Build `aarch64-linux-android` cdylib |
 | Rust toolchain | stable Cargo/rustc + clippy/rustfmt | Build and lint Rust core/FFI |
 | WiX | WiX Toolset 3.11 (downloaded by Compose Gradle plugin) | Build Windows MSI; not distributed |

@@ -29,9 +29,9 @@ uniffi bindings, Coil 3, and platform seams live in `jvmCommonMain`, with
 `actual`s in `androidMain` and `desktopMain`. The uniffi bindings are generated
 from the host cdylib into `shared/build/generated/uniffi` (gitignored). Compose
 Multiplatform 1.13.0 and Coil 3.7.0 move together: Coil 3.7 requires the Compose
-1.13 dependency line. Material Icons Extended remains the legacy 1.7.3 artifact
-resolved by the Compose plugin; migrate to Material Symbols or bundled vectors
-if a future Compose upgrade drops it.
+1.13 dependency line. Compose runtime/foundation/ui/material3 are declared
+explicitly in the version catalog, and icons are bundled `ImageVector`s in
+`AppIcons.kt` rather than the deprecated Material Icons Extended artifact.
 
 Swift foundations: `apps/swift-client` is a platform-neutral Swift package used
 to keep the Rust/UniFFI surface Apple-compatible before a SwiftUI client exists.
@@ -279,10 +279,12 @@ it is not a second app-facing API.
 22. Swift blocking boundary: blocking facade calls run off the main actor and
     cooperative pool via the package's private serial `DispatchQueue`. Do not
     call generated `Logger` directly from UI or main-actor code.
-23. Windows ARM64: no Windows ARM64 artifact is shipped. Packaging is blocked
-    on native ARM64 MSI support in JDK `jpackage`/WiX (JDK-8361207/PR 26093).
-    Do not add a release asset or update path until that is resolved and
-    tested.
+23. Windows ARM64: no Windows ARM64 artifact is shipped. Native ARM64 MSI
+    support was integrated into OpenJDK master as JDK-8361207 (openjdk/jdk PR
+    26093, commit `5c0efa79`, 2026-12-16), but the shipped desktop toolchain is
+    still JDK 21, which does not contain it. Do not add a release asset or
+    update path until the desktop build moves to a JDK release containing that
+    support (for example JDK 28+) and Windows ARM64 packaging/update are tested.
 24. Asset provenance: record the Wikimedia Commons source page, author, and
     license for every rating symbol or flag added under
     `apps/client/shared/src/jvmCommonMain/resources/assets/cert-icons/` in its
@@ -297,8 +299,11 @@ it is not a second app-facing API.
 | Task | Command | Working directory |
 |---|---|---|
 | Rust tests | `cargo test --workspace` | repo root |
+| Rust MSRV check | `cargo +1.89.0 check --workspace --all-targets` | repo root |
 | Rust lint | `cargo clippy --workspace --all-targets -- -D warnings` | repo root |
 | Rust format | `cargo fmt --all -- --check` | repo root |
+| Rust security audit | `cargo audit` (uses `.cargo/audit.toml`) | repo root |
+| Dependency reports | `bash scripts/generate-dependency-reports.sh` | repo root |
 | Client shared tests | `bash ./gradlew :shared:desktopTest :desktopApp:test` | `apps/client` |
 | Client desktop run | `bash ./gradlew :desktopApp:run` | `apps/client` |
 | Client Windows app-image | `bash ./gradlew :desktopApp:createDistributable -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"` | `apps/client` |
@@ -371,9 +376,11 @@ Notes:
   defaults to `OPENGL` because the Direct3D backend softens the client area at
   those scales; integer scaling keeps Skiko's default.
 - CI (`.github/workflows/ci.yml`) runs Rust tests on Windows x64, Linux x64,
-  and macOS; clippy/fmt/live smoke once on Linux; Compose client tests on
-  Windows x64 and Linux x64, with app-image packaging on Windows x64, Linux
-  x64, and Linux ARM64; and the Android debug APK. The macOS row is the Apple
+  and macOS; a Rust 1.89 MSRV check; `cargo audit` with `.cargo/audit.toml`;
+  clippy/fmt/live smoke once on Linux; Compose client tests on Windows x64 and
+  Linux x64, with app-image packaging on Windows x64, Linux x64, and Linux
+  ARM64; the Android debug APK; and an uploaded `dependency-reports` artifact
+  from `scripts/generate-dependency-reports.sh`. The macOS row is the Apple
   compatibility gate: besides host tests it runs `cargo check` for
   `aarch64-apple-ios` and `aarch64-apple-ios-sim` and the Swift package smoke
   test, because macOS/iOS/iPadOS are future Swift-client targets even though no

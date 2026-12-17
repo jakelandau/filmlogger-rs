@@ -106,6 +106,10 @@ example `## [0.1.0] - 2026-11-15`.
   Skiko/Skia), the TLS/PKI stack, and resolved shipped transitive components,
   and the Android compile SDK is 37.1 for current AndroidX/Compose/Coil
   metadata.
+- Removed the deprecated Material Icons Extended dependency; navigation, back,
+  add, info, settings, search, and list icons are bundled as `ImageVector`
+  artwork in `AppIcons.kt`, and Compose dependencies use explicit version-catalog
+  coordinates without plugin DSL deprecation warnings.
 - Android and desktop now render the same shared Compose UI and use the same
   shared Kotlin logic; only native chrome, widgets, and platform seams differ.
 - Desktop packaging moved from Tauri to the JDK's jpackage (MSI, DEB, RPM) and
@@ -214,6 +218,9 @@ example `## [0.1.0] - 2026-11-15`.
   from `THIRD_PARTY.md` and checked by `AssetAttributionTest`, tracks bundled
   rating/flag artwork, the project-authored not-rated placeholder, and the TMDB
   logo.
+- CI now enforces the Rust 1.89 MSRV, runs RustSec `cargo audit` with a
+  documented build-only advisory exception, and uploads generated Rust/Gradle
+  dependency and license reports as an artifact.
 
 ### Removed
 
@@ -232,6 +239,8 @@ example `## [0.1.0] - 2026-11-15`.
   `publicHeadersPath`, unblocking the Apple compatibility CI smoke test.
 - Stored chrono-era watch-log JSON and RFC 3339 FFI timestamps remain readable
   after the Jiff migration, with explicit compatibility tests.
+- Updated the yanked `pin-project-lite` 0.2.17 transitive crate to 0.2.19,
+  caught by the new RustSec audit gate.
 - Invalid database imports no longer replace the live database.
 - Exporting over the live database path is rejected instead of deleting it.
 - Deleting a viewing correctly recounts the remaining viewings as rewatches or

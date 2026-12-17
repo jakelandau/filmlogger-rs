@@ -1,0 +1,18 @@
+# RustSec advisory configuration used by `cargo audit` and CI.
+[advisories]
+ignore = [
+    # basic-toml 0.1.10 is unmaintained (RUSTSEC-2026-0374) but is only
+    # pulled in by uniffi_bindgen/askama for binding generation. It is not
+    # compiled into the shipped cdylib or client binaries; revisit when
+    # uniffi/askama replace it.
+    "RUSTSEC-2026-0374",
+]
+
+[output]
+# Fail on any non-ignored unmaintained/unsound/yanked warning as well as
+# vulnerabilities. cargo-audit requires the remaining output fields when the
+# [output] table is present.
+deny = ["warnings"]
+format = "terminal"
+quiet = false
+show_tree = true

@@ -99,6 +99,19 @@ fun LogFormatBlock(log: WatchLog) {
     }
 }
 
+/** Free-form notes for the viewing, when present. */
+@Composable
+fun LogNotes(notes: String?) {
+    val text = notes?.trim().orEmpty()
+    if (text.isEmpty()) return
+    Text(
+        text,
+        modifier = Modifier.fillMaxWidth(),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
 /** The reaction with a word, so the emoji is never the only signal. */
 @Composable
 fun LogRating(rating: Rating) {

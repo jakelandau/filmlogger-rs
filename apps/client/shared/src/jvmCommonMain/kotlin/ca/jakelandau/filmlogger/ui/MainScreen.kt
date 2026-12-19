@@ -28,9 +28,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -39,6 +43,7 @@ import ca.jakelandau.filmlogger.platform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uniffi.filmlogger_rs_ffi.Collection
 import uniffi.filmlogger_rs_ffi.FilmListEntry
 import uniffi.filmlogger_rs_ffi.FilmMetadata
 import uniffi.filmlogger_rs_ffi.FilmPage
@@ -62,6 +67,16 @@ internal val CompactWidth = 600.dp
 
 private data class MainNavItem(val tab: Int, val label: String, val icon: ImageVector)
 
+private val NullableLongSaver = Saver<Long?, Long>(
+    save = { it ?: -1L },
+    restore = { if (it < 0L) null else it },
+)
+
+private val NullableStringSaver = Saver<String?, String>(
+    save = { it.orEmpty() },
+    restore = { it.ifEmpty { null } },
+)
+
 private val MainNavItems = listOf(
     MainNavItem(TABS_LOGS, "Logs", AppIcons.NavList),
     MainNavItem(TABS_FILMS, "Films", AppIcons.FilmStrip),
@@ -74,6 +89,8 @@ private val MainNavItems = listOf(
 @Composable
 fun MainScreen() {
     val scope = rememberCoroutineScope()
+    val tabStateHolder = rememberSaveableStateHolder()
+    val collectionCache = remember { mutableStateMapOf<Long, Collection>() }
     var logger by remember { mutableStateOf<Logger?>(null) }
     var catalog by remember { mutableStateOf<FormatCatalog?>(null) }
     var logs by remember { mutableStateOf<List<WatchLog>>(emptyList()) }
@@ -83,9 +100,14 @@ fun MainScreen() {
     var updateChannel by remember { mutableStateOf(UpdateChannel.STABLE) }
     var boards by remember { mutableStateOf<List<RatingBoard>>(emptyList()) }
     var status by remember { mutableStateOf<String?>(null) }
-    var tab by remember { mutableStateOf(TABS_LOGS) }
-    var editingId by remember { mutableStateOf<Long?>(null) }
-    var filmId by remember { mutableStateOf<String?>(null) }
+    var skippedLogs by remember { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(TABS_LOGS) }
+    var editingId by rememberSaveable(stateSaver = NullableLongSaver) {
+        mutableStateOf<Long?>(null)
+    }
+    var filmId by rememberSaveable(stateSaver = NullableStringSaver) {
+        mutableStateOf<String?>(null)
+    }
     var filmPage by remember { mutableStateOf<FilmPage?>(null) }
     var preselected by remember { mutableStateOf<FilmMetadata?>(null) }
     // Bumped when the database is replaced by an import, so per-tab caches
@@ -97,17 +119,15 @@ fun MainScreen() {
     var updateDone by remember { mutableStateOf<String?>(null) }
 
     suspend fun refresh(l: Logger): UpdateChannel {
-        val triple = withContext(Dispatchers.IO) {
-            Triple(l.list(), l.films(), l.stats())
-        }
-        val settings = withContext(Dispatchers.IO) { l.settings() }
-        logs = triple.first
-        films = triple.second
-        stats = triple.third
-        board = settings.selectedBoard
-        updateChannel = settings.updateChannel
-        boards = withContext(Dispatchers.IO) { l.ratingBoards() }
-        return settings.updateChannel
+        val snapshot = withContext(Dispatchers.IO) { l.snapshot() }
+        logs = snapshot.logs
+        films = snapshot.films
+        stats = snapshot.stats
+        skippedLogs = snapshot.skippedLogs.toInt()
+        board = snapshot.settings.selectedBoard
+        updateChannel = snapshot.settings.updateChannel
+        boards = snapshot.ratingBoards
+        return snapshot.settings.updateChannel
     }
 
     fun refresh() {
@@ -144,6 +164,8 @@ fun MainScreen() {
             logger = opened
             catalog = loadedCatalog
             val channel = refresh(opened)
+            // Restore an open film page after process recreation.
+            filmId?.let { openFilm(it) }
             // The startup check only looks for a newer release; installing
             // waits for the user to confirm in the update dialog.
             val availability = withContext(Dispatchers.IO) {
@@ -155,7 +177,7 @@ fun MainScreen() {
         } catch (t: Throwable) {
             // `LoggerException` carries the domain error; anything else (a
             // JNA `UnsatisfiedLinkError`, a Rust panic surfaced as
-            // `InternalException`, â€¦) would otherwise vanish with the
+            // `InternalException`, …) would otherwise vanish with the
             // `logger` still `null`.
             System.err.println("FilmLogger: failed to open logger: $t")
             status = t.userMessage("Couldn't open FilmLogger.")
@@ -324,14 +346,32 @@ fun MainScreen() {
                             )
                         }
                     }
+                    if (skippedLogs > 0) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        ) {
+                            Text(
+                                "$skippedLogs stored viewing${if (skippedLogs == 1) "" else "s"} " +
+                                    "could not be read and ${if (skippedLogs == 1) "was" else "were"} " +
+                                    "skipped. Export the database to preserve the remaining data.",
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         when {
                             // `Logger.open` is still running (or failed: the status
-                            // line above shows why) â€” no view may touch the logger
+                            // line above shows why) — no view may touch the logger
                             // while it is null.
                             l == null || cat == null ->
                                 Text(
-                                    if (status == null) "Loadingâ€¦" else "Failed to open logger",
+                                    if (status == null) "Loading…" else "Failed to open logger",
                                     modifier = Modifier.padding(24.dp),
                                     style = MaterialTheme.typography.titleMedium,
                                 )
@@ -371,6 +411,7 @@ fun MainScreen() {
                                 )
 
                             else ->
+                                tabStateHolder.SaveableStateProvider(tab) {
                                 when (tab) {
                                     TABS_LOGS ->
                                         LogsView(
@@ -387,6 +428,7 @@ fun MainScreen() {
                                         FilmsView(
                                             logger = l,
                                             films = films,
+                                            collectionCache = collectionCache,
                                             dataEpoch = dataEpoch,
                                             onOpen = { entry -> openFilm(filmKeyOf(entry.film.filmId)) },
                                             onAdd = {
@@ -454,6 +496,7 @@ fun MainScreen() {
                                             boards = boards,
                                             onSettingsChanged = { refresh() },
                                             onImported = {
+                                                collectionCache.clear()
                                                 dataEpoch += 1
                                                 refresh()
                                             },
@@ -465,6 +508,7 @@ fun MainScreen() {
                                             onError = { status = it },
                                             onErrorCleared = { status = null },
                                         )
+                                }
                                 }
                         }
                     }

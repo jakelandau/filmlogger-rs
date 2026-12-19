@@ -6,10 +6,11 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URI
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
-import java.util.Base64
-import org.bouncycastle.math.ec.rfc8032.Ed25519
 import uniffi.filmlogger_rs_ffi.UpdateChannel
 
 /** The release artifact this host can install. */
@@ -37,6 +38,7 @@ object GitHubUpdater {
     private const val RELEASES_URL = "https://api.github.com/repos/$REPO/releases?per_page=100"
     private const val SUMS = "SHA256SUMS"
     private const val SUMS_SIG = "SHA256SUMS.sig"
+    private val WHITESPACE = Regex("\\s+")
 
     // Raw 32-byte Ed25519 public key. The private key lives outside the repo
     // (`~/.filmlogger/update-signing-key.pem`) and in the UPDATE_SIGNING_KEY
@@ -66,7 +68,12 @@ object GitHubUpdater {
             return UpdateAvailability.UpToDate(currentVersion)
         }
 
-        val assetName = selectAsset(release.assets.keys, kind, archToken)
+        // Only consider assets named for this tag, so an unrelated extra upload
+        // cannot win selection just by sorting first.
+        val candidates = release.assets.keys.filter {
+            it.startsWith("filmlogger-${release.tag}-")
+        }
+        val assetName = selectAsset(candidates, kind, archToken)
             ?: return UpdateAvailability.Unavailable(
                 "The latest release has no ${kind.suffixes.joinToString("/")} " +
                     "artifact for $archToken.",
@@ -98,15 +105,48 @@ object GitHubUpdater {
 
         val expected = parseChecksums(sums)[update.assetName]
             ?: error("${update.assetName} is not listed in $SUMS")
-        val target = File(platform().cacheDirectory, "updates/${update.assetName}")
+        val safeName = safeAssetName(update.assetName)
+            ?: error("invalid update asset name")
+        val target = File(platform().cacheDirectory, "updates/$safeName")
         target.parentFile?.mkdirs()
-        fetchToFile(update.downloadUrl, target)
-        val actual = sha256(target)
-        if (!actual.equals(expected, ignoreCase = true)) {
-            target.delete()
-            error("checksum mismatch for ${update.assetName}")
+        val temporary = File(target.parentFile, "$safeName.part")
+        try {
+            fetchToFile(update.downloadUrl, temporary)
+            val actual = sha256(temporary)
+            if (!actual.equals(expected, ignoreCase = true)) {
+                error("checksum mismatch for ${update.assetName}")
+            }
+            moveIntoPlace(temporary, target)
+            return target
+        } catch (t: Throwable) {
+            temporary.delete()
+            throw t
         }
-        return target
+    }
+
+    /** A bare filename safe to place under the updates cache directory. */
+    internal fun safeAssetName(name: String): String? {
+        if (name.isEmpty() || name == "." || name == "..") return null
+        if (name.contains('/') || name.contains('\\')) return null
+        if (!name.all { it.isLetterOrDigit() || it == '.' || it == '-' || it == '_' }) {
+            return null
+        }
+        return name
+    }
+
+    private fun moveIntoPlace(source: File, target: File) {
+        val sourcePath = source.toPath()
+        val targetPath = target.toPath()
+        try {
+            Files.move(
+                sourcePath,
+                targetPath,
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(sourcePath, targetPath, StandardCopyOption.REPLACE_EXISTING)
+        }
     }
 
     private fun fetchRelease(channel: UpdateChannel): Release = when (channel) {
@@ -162,7 +202,7 @@ object GitHubUpdater {
         bytes.toString(Charsets.UTF_8)
             .lineSequence()
             .mapNotNull { line ->
-                val parts = line.trim().split(Regex("\\s+"), limit = 2)
+                val parts = line.trim().split(WHITESPACE, limit = 2)
                 if (parts.size != 2) return@mapNotNull null
                 val name = parts[1].removePrefix("*")
                 parts[0].lowercase() to name
@@ -174,17 +214,7 @@ object GitHubUpdater {
         signature: ByteArray,
         publicKeyBase64: String = PUBLIC_KEY_BASE64,
     ) {
-        val publicKey = Base64.getDecoder().decode(publicKeyBase64)
-        val valid = Ed25519.verify(
-            signature,
-            0,
-            publicKey,
-            0,
-            message,
-            0,
-            message.size,
-        )
-        check(valid) { "release checksum signature is invalid" }
+        verifyEd25519(message, signature, publicKeyBase64)
     }
 
     private fun sha256(file: File): String {
@@ -201,7 +231,7 @@ object GitHubUpdater {
     }
 
     private fun fetchBytes(url: String, acceptJson: Boolean = false): ByteArray {
-        val connection = URL(url).openConnection() as HttpURLConnection
+        val connection = URI(url).toURL().openConnection() as HttpURLConnection
         connection.connectTimeout = 15_000
         connection.readTimeout = 60_000
         connection.instanceFollowRedirects = true
@@ -220,7 +250,7 @@ object GitHubUpdater {
     }
 
     private fun fetchToFile(url: String, destination: File) {
-        val connection = URL(url).openConnection() as HttpURLConnection
+        val connection = URI(url).toURL().openConnection() as HttpURLConnection
         connection.connectTimeout = 15_000
         connection.readTimeout = 120_000
         connection.instanceFollowRedirects = true

@@ -73,7 +73,7 @@ fun SettingsView(
     var updateBusy by remember { mutableStateOf(false) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
     var ioStatus by remember { mutableStateOf<String?>(null) }
-    var pendingImport by remember { mutableStateOf<File?>(null) }
+    var pendingImport by remember { mutableStateOf<ImportSource?>(null) }
 
     suspend fun loadSettings() {
         settings = try {
@@ -97,15 +97,20 @@ fun SettingsView(
         busy = true
         ioStatus = null
         scope.launch {
+            var file: File? = null
             try {
                 val destination = picker.chooseExport() ?: return@launch
-                val file = File(platform().cacheDirectory, "film-logger.db")
+                file = File(
+                    platform().cacheDirectory,
+                    "film-logger-export-${java.util.UUID.randomUUID()}.db",
+                )
                 withContext(Dispatchers.IO) { logger.exportTo(file.absolutePath) }
                 destination.write(file)
                 ioStatus = "Exported database."
             } catch (e: Exception) {
                 onError(e.userMessage("export failed"))
             } finally {
+                file?.delete()
                 busy = false
             }
         }
@@ -123,38 +128,46 @@ fun SettingsView(
         }
     }
 
-    fun importFrom(file: File) {
+    fun importFrom(source: ImportSource) {
         onErrorCleared()
         busy = true
         ioStatus = null
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { logger.importFrom(file.absolutePath) }
+                withContext(Dispatchers.IO) { logger.importFrom(source.file.absolutePath) }
                 ioStatus = "Imported database."
+                loadSettings()
                 onImported()
             } catch (e: Exception) {
                 onError(e.userMessage("import failed"))
             } finally {
+                source.close()
                 busy = false
             }
         }
     }
 
-    pendingImport?.let { file ->
+    pendingImport?.let { source ->
         AlertDialog(
-            onDismissRequest = { pendingImport = null },
+            onDismissRequest = {
+                source.close()
+                pendingImport = null
+            },
             title = { Text("Import database") },
             text = { Text("Replace all current data?") },
             confirmButton = {
                 TextButton(onClick = {
                     pendingImport = null
-                    importFrom(file)
+                    importFrom(source)
                 }) {
                     Text("Import")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingImport = null }) {
+                TextButton(onClick = {
+                    source.close()
+                    pendingImport = null
+                }) {
                     Text("Cancel")
                 }
             },

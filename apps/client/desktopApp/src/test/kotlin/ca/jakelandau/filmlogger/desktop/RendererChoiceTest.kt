@@ -11,8 +11,14 @@ class RendererChoiceTest {
     }
 
     @Test
+    fun otherFractionalWindowsScalingUsesOpenGl() {
+        assertEquals("OPENGL", chooseRenderer(null, "Windows 11", 1.5))
+    }
+
+    @Test
     fun integerWindowsScalingKeepsSkikoDefault() {
         assertNull(chooseRenderer(null, "Windows 11", 1.0))
+        assertNull(chooseRenderer(null, "Windows 11", 2.0))
     }
 
     @Test

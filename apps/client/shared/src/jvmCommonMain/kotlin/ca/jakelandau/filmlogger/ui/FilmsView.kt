@@ -37,7 +37,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,6 +69,7 @@ private val filmTabs = listOf(
 fun FilmsView(
     logger: Logger,
     films: List<FilmListEntry>,
+    collectionCache: SnapshotStateMap<Long, Collection>,
     dataEpoch: Int,
     onOpen: (FilmListEntry) -> Unit,
     onOpenTmdb: (Long) -> Unit,
@@ -75,11 +78,16 @@ fun FilmsView(
     onError: (String) -> Unit,
     onErrorCleared: () -> Unit,
 ) {
-    var tab by remember { mutableStateOf(FilmTab.SEEN) }
-    var favoritesOnly by remember { mutableStateOf(false) }
-    var search by remember { mutableStateOf("") }
-    var collections by remember(dataEpoch) { mutableStateOf<Map<Long, Collection>>(emptyMap()) }
+    var tab by rememberSaveable(stateSaver = FilmTabSaver) {
+        mutableStateOf(FilmTab.SEEN)
+    }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var search by rememberSaveable { mutableStateOf("") }
+    val collections = collectionCache
     var loadingCollections by remember { mutableStateOf(false) }
+    var collectionsFailed by remember { mutableStateOf(0) }
+    var collectionsError by remember { mutableStateOf<String?>(null) }
+    var collectionsRetry by remember { mutableStateOf(0) }
     var tmdbResults by remember { mutableStateOf<SearchPage?>(null) }
     var searchedQuery by remember { mutableStateOf("") }
     var searchBusy by remember { mutableStateOf(false) }
@@ -88,18 +96,39 @@ fun FilmsView(
     val scope = rememberCoroutineScope()
 
     val collectionIds = films.mapNotNull { it.film.collection?.id }.distinct()
-    LaunchedEffect(collectionIds, tab, dataEpoch) {
+    LaunchedEffect(collectionIds, tab, dataEpoch, collectionsRetry) {
         if (tab != FilmTab.COLLECTIONS) return@LaunchedEffect
         val missing = collectionIds.filter { it !in collections }
-        if (missing.isEmpty()) return@LaunchedEffect
+        if (missing.isEmpty()) {
+            collectionsFailed = 0
+            collectionsError = null
+            return@LaunchedEffect
+        }
         loadingCollections = true
+        collectionsError = null
         try {
+            val failedIds = mutableListOf<Long>()
             val fetched = withContext(Dispatchers.IO) {
-                missing.mapNotNull { id ->
-                    runCatching { id to logger.collection(id) }.getOrNull()
-                }.toMap()
+                buildMap {
+                    for (id in missing) {
+                        try {
+                            put(id, logger.collection(id))
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: LoggerException) {
+                            failedIds += id
+                        }
+                    }
+                }
             }
-            collections = collections + fetched
+            collectionCache.putAll(fetched)
+            collectionsFailed = failedIds.size
+            collectionsError = if (failedIds.isEmpty()) {
+                null
+            } else {
+                "Couldn't load ${failedIds.size} of ${missing.size} " +
+                    "collection${if (missing.size == 1) "" else "s"}."
+            }
         } finally {
             loadingCollections = false
         }
@@ -108,13 +137,16 @@ fun FilmsView(
     val libraryByTmdb = remember(films) { filmLibraryByTmdb(films) }
 
     fun searchTmdb(page: Int = 1) {
-        val query = search.trim()
+        val query = if (page == 1) search.trim() else searchedQuery
         if (query.isEmpty()) return
+        if (page > 1 && search.trim() != query) return
         onErrorCleared()
         searchBusy = true
         scope.launch {
             try {
                 val next = withContext(Dispatchers.IO) { logger.search(query, page) }
+                // Drop a response the user has already edited past.
+                if (search.trim() != query) return@launch
                 tmdbResults = if (page == 1) {
                     next
                 } else {
@@ -284,6 +316,9 @@ fun FilmsView(
                 films = films,
                 collections = collections,
                 loading = loadingCollections,
+                error = collectionsError,
+                failedCount = collectionsFailed,
+                onRetry = { collectionsRetry += 1 },
                 search = needle,
                 wide = wide,
                 libraryByTmdb = libraryByTmdb,
@@ -481,6 +516,9 @@ private fun CollectionsList(
     films: List<FilmListEntry>,
     collections: Map<Long, Collection>,
     loading: Boolean,
+    error: String?,
+    failedCount: Int,
+    onRetry: () -> Unit,
     search: String,
     wide: Boolean,
     libraryByTmdb: Map<Long, FilmListEntry>,
@@ -508,9 +546,17 @@ private fun CollectionsList(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                if (loading) "Loading collections…" else "No films in a collection yet.",
+                when {
+                    loading -> "Loading collections…"
+                    error != null -> error
+                    else -> "No films in a collection yet."
+                },
                 style = MaterialTheme.typography.titleMedium,
             )
+            if (!loading && error != null) {
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = onRetry) { Text("Try again") }
+            }
         }
         return
     }
@@ -538,6 +584,22 @@ private fun CollectionsList(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (!loading && error != null && failedCount > 0) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        error,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    TextButton(onClick = onRetry) { Text("Try again") }
+                }
+            }
+        }
         if (search.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
@@ -592,7 +654,7 @@ private fun CollectionCard(
         compareBy<CollectionPart> { it.releaseYear ?: Int.MAX_VALUE }
             .thenBy { it.title.lowercase() },
     )
-    val total = parts.size
+    val total = releasedCollectionParts(collection).size
     val seen = seenCount(collection, libraryByTmdb)
     val complete = isCollectionComplete(collection, libraryByTmdb)
     val missing = missingCollectionParts(collection, libraryByTmdb)
@@ -688,6 +750,7 @@ private fun CollectionCard(
             }
             for (part in parts) {
                 val entry = libraryByTmdb[part.tmdbId]
+                val upcoming = isUpcomingPart(part)
                 val seenPart = entry?.viewings?.let { it > 0u } == true
                 Row(
                     modifier = Modifier
@@ -721,6 +784,11 @@ private fun CollectionCard(
                         )
                     }
                     when {
+                        upcoming -> Text(
+                            "Upcoming",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         seenPart -> Text(
                             "Seen",
                             style = MaterialTheme.typography.labelSmall,

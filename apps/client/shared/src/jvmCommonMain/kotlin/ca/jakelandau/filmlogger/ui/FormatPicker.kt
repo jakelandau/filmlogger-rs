@@ -9,17 +9,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import uniffi.filmlogger_rs_ffi.Format
 import uniffi.filmlogger_rs_ffi.FormatCatalog
 import uniffi.filmlogger_rs_ffi.FormatGroup
@@ -35,23 +34,22 @@ private fun options(group: FormatGroup?): List<Pair<String, String>> =
     group?.options?.map { it.key to it.label } ?: emptyList()
 
 /**
- * Adds a synthetic option for a legacy custom value the catalog does not know
- * (from an older database), so its id is preserved and displayed.
+ * Appends the catalog's Custom escape hatch, showing a stored custom id when
+ * one is selected.
  */
-private fun withLegacy(
+private fun withCustomOption(
     options: List<Pair<String, String>>,
     key: String,
     custom: String,
-): List<Pair<String, String>> =
-    if (key == "custom" && custom.isNotBlank() && options.none { it.first == "custom" }) {
-        options + ("custom" to custom)
-    } else {
-        options
-    }
+): List<Pair<String, String>> {
+    val builtIns = options.filter { it.first != "custom" }
+    val label = if (key == "custom" && custom.isNotBlank()) custom else "Custom…"
+    return builtIns + ("custom" to label)
+}
 
 /**
- * Group the home release mediums for the grouped dropdown. A legacy custom
- * medium is appended under Custom when the current selection uses it.
+ * Group the home release mediums for the grouped dropdown, including the
+ * Custom escape hatch for legacy or unlisted media.
  */
 internal fun groupedMediumOptions(
     mediums: List<HomeMediumOption>,
@@ -63,11 +61,33 @@ internal fun groupedMediumOptions(
         val options = mediums.filter { it.group == group.key }.map { it.key to it.label }
         if (options.isNotEmpty()) add(group.label to options)
     }
-    if (selectedKey == "custom" && selectedCustom.isNotBlank() &&
-        mediums.none { it.key == "custom" }
-    ) {
-        add("Custom" to listOf("custom" to selectedCustom))
+    val customLabel = if (selectedKey == "custom" && selectedCustom.isNotBlank()) {
+        selectedCustom
+    } else {
+        "Custom…"
     }
+    add("Custom" to listOf("custom" to customLabel))
+}
+
+/** Give blank custom fields a visible, non-empty stored id. */
+private fun withCustomDefaults(parts: FormatParts, venue: Venue): FormatParts = when (venue) {
+    Venue.HOME -> if (parts.medium == "custom" && parts.mediumCustom.isBlank()) {
+        parts.copy(mediumCustom = "Custom")
+    } else {
+        parts
+    }
+    Venue.THEATRE -> parts.copy(
+        technologyCustom = if (parts.technology == "custom" && parts.technologyCustom.isBlank()) {
+            "Custom"
+        } else {
+            parts.technologyCustom
+        },
+        screenCustom = if (parts.screen == "custom" && parts.screenCustom.isBlank()) {
+            "Custom"
+        } else {
+            parts.screenCustom
+        },
+    )
 }
 
 private fun legalityOf(catalog: FormatCatalog, parts: FormatParts): FormatLegality? =
@@ -113,6 +133,12 @@ private fun normalizeFlags(
     )
 }
 
+/** The normalized default format for a venue when no usable format is stored. */
+internal fun defaultFormatFor(catalog: FormatCatalog, venue: Venue): Format {
+    val parts = normalizeFlags(formatParts(null, venue), catalog, venue)
+    return formatFromParts(parts, venue)
+}
+
 /**
  * A catalog-driven viewing-format selector: family → technology → auditorium
  * for theatre, and a release medium for home. Legality (which auditoria a
@@ -129,7 +155,6 @@ fun FormatPicker(
     var parts by remember(initial, venue) {
         mutableStateOf(normalizeFlags(formatParts(initial, venue), catalog, venue))
     }
-    val scope = rememberCoroutineScope()
     var lastReported by remember(initial, venue) {
         mutableStateOf(formatFromParts(formatParts(initial, venue), venue))
     }
@@ -137,10 +162,10 @@ fun FormatPicker(
     fun update(next: FormatParts) {
         val normalized = normalizeFlags(next, catalog, venue)
         parts = normalized
-        val built = formatFromParts(normalized, venue)
+        val built = formatFromParts(withCustomDefaults(normalized, venue), venue)
         if (built != lastReported) {
             lastReported = built
-            scope.launch { onFormat(built) }
+            onFormat(built)
         }
     }
 
@@ -156,7 +181,26 @@ fun FormatPicker(
                     parts.mediumCustom,
                 ),
             ) { key ->
-                update(parts.copy(medium = key, mediumCustom = if (key == "custom") parts.mediumCustom else ""))
+                update(
+                    parts.copy(
+                        medium = key,
+                        mediumCustom = if (key == "custom") {
+                            parts.mediumCustom.ifBlank { "Custom" }
+                        } else {
+                            ""
+                        },
+                    ),
+                )
+            }
+            if (parts.medium == "custom") {
+                OutlinedTextField(
+                    value = parts.mediumCustom,
+                    onValueChange = { update(parts.copy(mediumCustom = it)) },
+                    label = { Text("Custom medium") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
             }
             val entry = catalog.homeLegal.firstOrNull { it.medium == parts.medium }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -217,21 +261,59 @@ fun FormatPicker(
             OptionField(
                 "Technology",
                 parts.technology,
-                withLegacy(
+                withCustomOption(
                     catalog.technologies.firstOrNull { it.key == parts.family }?.options?.map { it.key to it.label }
                         ?: emptyList(),
                     parts.technology,
                     parts.technologyCustom,
                 ),
             ) { key ->
-                update(parts.copy(technology = key, technologyCustom = if (key == "custom") parts.technologyCustom else ""))
+                update(
+                    parts.copy(
+                        technology = key,
+                        technologyCustom = if (key == "custom") {
+                            parts.technologyCustom.ifBlank { "Custom" }
+                        } else {
+                            ""
+                        },
+                    ),
+                )
+            }
+            if (parts.technology == "custom") {
+                OutlinedTextField(
+                    value = parts.technologyCustom,
+                    onValueChange = { update(parts.copy(technologyCustom = it)) },
+                    label = { Text("Custom technology") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
             }
             OptionField(
                 "Auditorium",
                 parts.screen,
-                withLegacy(options(screens), parts.screen, parts.screenCustom),
+                withCustomOption(options(screens), parts.screen, parts.screenCustom),
             ) { key ->
-                update(parts.copy(screen = key, screenCustom = if (key == "custom") parts.screenCustom else ""))
+                update(
+                    parts.copy(
+                        screen = key,
+                        screenCustom = if (key == "custom") {
+                            parts.screenCustom.ifBlank { "Custom" }
+                        } else {
+                            ""
+                        },
+                    ),
+                )
+            }
+            if (parts.screen == "custom") {
+                OutlinedTextField(
+                    value = parts.screenCustom,
+                    onValueChange = { update(parts.copy(screenCustom = it)) },
+                    label = { Text("Custom auditorium") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
             }
             val entry = legalityOf(catalog, parts)
             Row(verticalAlignment = Alignment.CenterVertically) {

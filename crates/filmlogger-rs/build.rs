@@ -13,6 +13,9 @@ fn main() {
     // Re-run this script (and rebuild the crate) whenever the key changes.
     println!("cargo:rerun-if-env-changed=TMDB_API_KEY");
     if let Ok(key) = std::env::var("TMDB_API_KEY") {
-        println!("cargo:rustc-env=TMDB_API_KEY={key}");
+        let key = key.trim();
+        if !key.is_empty() {
+            println!("cargo:rustc-env=TMDB_API_KEY={key}");
+        }
     }
 }

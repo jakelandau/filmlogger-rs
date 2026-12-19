@@ -160,14 +160,14 @@ jobs:
           # even in tests; the ARM runner image does not ship these by default.
           sudo apt-get update
           sudo apt-get install -y libgl1 libegl1 libfontconfig1 libfreetype6 \
-            libx11-6 libxext6 libxrender1 libxi6 libxtst6
+            libx11-6 libxext6 libxrender1 libxi6 libxtst6 fakeroot rpm
       - name: Test and package desktop client (Linux)
         if: runner.os == 'Linux'
         working-directory: apps/client
         run: |
           tasks=":desktopApp:createDistributable"
           if [[ "${{ matrix.label }}" != "linux-arm64" ]]; then
-            tasks=":shared:desktopTest :desktopApp:test $tasks"
+            tasks=":shared:desktopTest :desktopApp:test :desktopApp:packageDeb :desktopApp:packageRpm $tasks"
           fi
           bash ./gradlew $tasks \
             -PappVersion=0.0.0 \
@@ -214,12 +214,13 @@ jobs:
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
       - uses: gradle/actions/setup-gradle@v6
-      - name: Assemble
+      - name: Lint and assemble debug + release
         working-directory: apps/client
         run: |
           # gradlew is committed without the exec bit (added from Windows), so call it via bash.
           bash ./gradlew \
-            assembleDebug \
+            :androidApp:lintDebug :androidApp:lintRelease \
+            :androidApp:assembleDebug :androidApp:assembleRelease \
             -PtmdbApiKey="$TMDB_API_KEY" \
             -PcargoBin="$(command -v cargo)" \
             -PndkRoot="$ANDROID_NDK_LATEST_HOME"

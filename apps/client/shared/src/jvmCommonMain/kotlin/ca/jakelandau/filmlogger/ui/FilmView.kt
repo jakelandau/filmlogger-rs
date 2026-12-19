@@ -284,6 +284,7 @@ fun FilmView(
                         if (log.rewatch) LogTag("Rewatch")
                     }
                     LogFormatBlock(log)
+                    LogNotes(log.notes)
                     log.rating?.let { LogRating(it) }
                 }
             }

@@ -13,11 +13,16 @@ Pushing the tag runs `.github/workflows/release.yml`, which builds and attaches:
 
 The desktop matrix builds natively on `windows-latest` (x64),
 `windows-11-arm` (ARM64), `ubuntu-22.04` (x64), and `ubuntu-22.04-arm`
-(ARM64). The release job downloads every artifact,
+(ARM64). Before any package job runs, the `prepare` job validates that the tag
+is SemVer-shaped (`vMAJOR.MINOR.PATCH[-prerelease]`) and that its commit is
+reachable from `main`; a `verify` job runs `cargo fmt --check`, clippy, and
+`cargo test --workspace`. The release job downloads every artifact,
 computes the checksums, signs them, and publishes the release last. The desktop
 client never installs an artifact whose signature or hash check fails; on
 Android the browser downloads the APK and Android verifies its signing
-certificate before installing.
+certificate before installing. The Android job passes
+`-PrequireReleaseSigning=true`, so a missing signing configuration fails before
+an unsigned APK can be staged.
 
 ## Linux compatibility
 
@@ -25,8 +30,11 @@ Desktop packages are built on Ubuntu 22.04 and do not bundle glibc, so they
 require glibc 2.35 or newer. Supported distributions are Ubuntu 22.04+, Debian
 12+, and Fedora 40+ (RPM). Keep the Linux release rows on the oldest supported
 LTS; moving them to a newer image raises the glibc floor. `ci.yml` builds and
-packages the client on the same images so a newer-glibc-only dependency fails
-before a tag is cut.
+packages the client (`createDistributable` and, on x64, `packageDeb`/`packageRpm`)
+on the same images so a newer-glibc-only dependency or packaging regression
+fails before a tag is cut. CI also runs Android `lintDebug`/`lintRelease` and
+both debug and unsigned release assembly; the release workflow adds the signed
+APK check.
 
 Agents may push **prerelease** tags only (for example `v0.1.0-beta.3`); stable
 tags and stable releases are cut by a maintainer. The agent procedure lives in
@@ -48,8 +56,12 @@ same path:
   (`ISCC.exe`, preinstalled on the GitHub Windows runners).
 
 The installers are unsigned (no Authenticode certificate yet), but the update
-manifest is signed and verified. The fixed Inno Setup `AppId` keeps upgrades in
-place; do not change it without testing an upgrade over an installed copy.
+manifest is signed and verified. Linux packages are also unsigned by a
+repository/distribution key. Android Auto Backup and device transfer exclude
+the WAL-mode database files; users move a library between devices with
+Settings > Export database and Import database. The fixed Inno Setup `AppId`
+keeps upgrades in place; do not change it without testing an upgrade over an
+installed copy.
 Prerelease builds from before the Inno Setup transition were MSI packages and
 must be uninstalled manually once before installing an Inno Setup build, because
 their updater looks only for `.msi` assets.
@@ -187,8 +199,11 @@ Pre-release to have the built-in updater follow later prereleases.
 
 ## Cutting a release
 
-1. Update the project version if needed (the workflow sets it from the tag).
-2. Commit the version changes.
+1. Update the project version/changelog and any human-facing release notes as
+   needed (the workflow sets the build version from the tag).
+2. Commit the changes, push to `main`, and wait for CI to be green on that exact
+   commit. The release workflow re-validates the tag and runs Rust format,
+   clippy, and tests, but it does not replace the full CI matrix.
 3. Tag and push:
 
 ```sh
@@ -205,7 +220,9 @@ a tag such as `v0.1.0-beta.1`; that is the only variant an agent may push (see
 ## Windows installer
 
 The Compose Desktop plugin creates the jpackage app image; no WiX toolchain is
-used. `:desktopApp:packageWindowsInstaller` compiles
+used. Local dev/test builds can run on a JDK 17+ toolchain, but packaging and CI
+must use a full JDK 25 with `jpackage` (the Android Studio JBR does not include
+it). `:desktopApp:packageWindowsInstaller` compiles
 `apps/client/desktopApp/installer/filmlogger.iss` with Inno Setup 6.7+/7 to
 produce `filmlogger-<version>-windows-<arch>.exe` (or pass `-Piscc=...` to
 select `ISCC.exe`). The installer requires administrator elevation, installs to

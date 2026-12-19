@@ -1,122 +1,129 @@
 # FilmLogger
 
-A monorepo for the **FilmLogger** products — a personal film watch-log backed by
-the [TMDB API](https://developer.themoviedb.org/docs/getting-started) and
-persisted in a single-file SQLite database shared by every client.
+Do you like watching movies? Do you want to keep track of when you saw them, and what format you saw it in? And do you want to NOT have this data harvested by some cloud-based app owned by a big corporation?
 
-| # | Product | Location | Status |
-|---|---------|----------|--------|
-| 1 | Core library (Rust) | `crates/filmlogger-rs` | Stable |
-| 2 | Core FFI bridge (uniffi) | `crates/filmlogger-ffi` | Stable |
-| 3 | Compose Multiplatform client (Android + Windows/Linux desktop) | `apps/client` | Stable |
-| 4 | Swift foundations (`FilmLoggerKit`, no SwiftUI app yet) | `apps/swift-client` | Foundations / CI smoke-tested on macOS |
+Let me introduce you to FilmLogger. Free and open source, as all good software should be. Currently available for Windows (x86_64/AArch64), Linux (x86_64/AArch64), and Android (AArch64), with macOS, iOS and iPadOS support Coming Soon™️.
 
-The core library (`filmlogger-rs`) records each film you watch — **when**
-(device-local wall time translated to UTC via the device's current timezone),
-**where** (theatre or home), and other details (notes, denormalized film
-metadata). Films are identified by **IMDB ID** (e.g. `tt0137523`), falling back
-to the TMDB numeric ID when a film has no IMDB ID. Its TMDB client is a blocking
-`reqwest` client, so every client calls it from a worker thread. Android and
-desktop share the same Kotlin UI, storage rules, and tests; the only differences
-are native chrome, widgets, and platform seams (date/time dialogs, file pickers,
-updater install step, accessibility runtime).
+NOTE: If you're just a user and have no knowledge of code, stop here and go grab the [latest release](https://github.com/jakelandau/filmlogger-rs/releases)! Pre-release builds like betas should only be used if you're interested in providing feedback on new changes; please export your logs before installing or updating to a pre-release build, to ensure you do not lose your data.
 
-## Quickstart (core library)
+## Overview
+
+There are four core products made by this repository. Firstly, we have the core backend library, written in Rust for maximum portability, and that is matched with the second product, the bridge where we use UniFFI to generate foreign-language bindings so the Rust library can be consumed by native client apps for different platforms.
+
+These client apps represent the other two core products. For Windows, Linux, and Android, a Kotlin Compose Multiplatform App serves as the client, currently ready to be used. For macOS, iOS, and iPadOS, a native Swift client is in-progress, however I currently lack the hardware necessary for testing, and also have no desire to pay Apple $99 USD per year for the privilege of begging them to put my app in their closed ecosystem.
+
+You used to just be able to download and install a .dmg file on macOS back in my day without the system throwing a shitfit claiming everything is going to explode. iOS and iPadOS have always been hostile in this way, but normal users are going to be terrified to download outside the Mac App Store because of how Apple sets the default settings on their "not-a-PC"s. Anyway, I digress...
+
+## Build Instructions
+
+**Disclosure: These build instructions are LLM-generated. The rest of this README is human-written.**
+
+Want to build from source yourself? Here's what you need.
+
+### Prerequisites
+
+- **Rust** — stable toolchain; the core supports Rust 1.89 and newer.
+- **A full JDK 25** — set `JAVA_HOME` to it. You need the full JDK (not just a JRE) for `jpackage`; Eclipse Temurin 25 works on x64 Windows and Linux, and Microsoft Build of OpenJDK 25 is used for Windows on ARM64.
+- **Android builds** — Android SDK platform 37.1 and build-tools 37.0.0, an Android NDK (set `ANDROID_NDK_HOME`, `ANDROID_NDK_LATEST_HOME`, or pass `-PndkRoot=...`), the `aarch64-linux-android` Rust target, and `cargo-ndk`:
+    ```sh
+    rustup target add aarch64-linux-android
+    cargo install cargo-ndk --locked
+    ```
+- **Windows installer** — Inno Setup 6.7 or newer (7 works too), with `ISCC.exe` on `PATH` or install location, or pass `-Piscc=/path/to/ISCC.exe`.
+- **Linux packages** — `fakeroot` and `rpm`; build on Ubuntu 22.04 so the packages keep the glibc 2.35 compatibility floor.
+- **Swift foundations (optional)** — macOS with Xcode/Swift 5.9 or newer.
+
+The TMDB key is compiled into the app, not read at runtime. Set `TMDB_API_KEY` in your shell before building, or pass it to Gradle as `-PtmdbApiKey=...` (Gradle daemons do not inherit your shell environment). Either an API key or a Read Access Token works. Without a key the app builds, but fails to open with a missing TMDB API key message.
+
+### Core library
 
 ```sh
-# Build
-cargo build
-
-# Run tests (domain unit + wiremock HTTP + SQLite round-trip)
 cargo test --workspace
+```
 
-# Live smoke test against api.themoviedb.org (needs a TMDB key)
+To hit the live TMDB API with a compiled-in key:
+
+```sh
 cargo run -p filmlogger-rs --example tmdb_smoke
 ```
 
-The live smoke test needs the TMDB key **baked in at compile time**. Set
-`TMDB_API_KEY` in your build environment — it is captured by `build.rs` and
-embedded via `option_env!` (exposed as `TmdbClient::from_compiled_key()` /
-`COMPILED_API_KEY`) — then build and run. Either key type works: an **API Read
-Access Token** (a JWT, starting with `eyJ`) is sent as a `Bearer` token, and a
-legacy **API Key** is sent as `?api_key=`. Obtain the key at
-<https://www.themoviedb.org/settings/api>.
+### Compose client (Windows, Linux, Android)
 
-- **Locally** — PowerShell: `$env:TMDB_API_KEY = "..."` · bash/zsh:
-  `export TMDB_API_KEY="..."` (set before `cargo build` / `cargo run`).
-- **GitHub Actions / CI-CD** — store it as a repository **secret** named
-  `TMDB_API_KEY`; the CI and release workflows inject it into the build.
-
-`cargo test` needs no key (it uses a local wiremock server); only the live
-smoke does. The key never lands in git (it lives in your shell locally and in
-a repository secret on CI); `.env` is gitignored.
-
-## Compose client
-
-Prerequisites: JDK 25 LTS, the Android SDK with NDK, the
-`aarch64-linux-android` Rust target, and `cargo-ndk`. Windows installer builds
-also need Inno Setup (`ISCC.exe`, or pass `-Piscc=...`). The Android build also
-needs a TMDB key passed as `-PtmdbApiKey` (Gradle daemons do not inherit shell
-variables). On Windows, set `JAVA_HOME` to the JDK 25 install and run the
-wrapper through `cmd /c` when `bash` resolves to WSL.
+Run these from `apps/client`.
 
 ```sh
 cd apps/client
 
-# Shared logic tests on the desktop JVM
-bash ./gradlew :shared:desktopTest
+# Shared logic + desktop tests
+bash ./gradlew :shared:desktopTest :desktopApp:test
 
-# Desktop development run
-bash ./gradlew :desktopApp:run
+# Run the desktop app
+bash ./gradlew :desktopApp:run -PtmdbApiKey="$TMDB_API_KEY"
+```
 
-# Windows x64/ARM64 installer or app-image
-bash ./gradlew :desktopApp:packageWindowsInstaller -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"
+On Windows, if `bash` opens WSL instead of using Git Bash, run the wrapper with `cmd /c`, for example:
 
-# Linux DEB and RPM (run on Linux)
-bash ./gradlew :desktopApp:packageDeb :desktopApp:packageRpm \
-  -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"
+```bat
+cd apps\client
+cmd /c "gradlew.bat :shared:desktopTest :desktopApp:test -PtmdbApiKey=%TMDB_API_KEY%"
+```
 
-# Android debug APK and install (preserves device data)
+Build the Android debug APK:
+
+```sh
 bash ./gradlew :androidApp:assembleDebug \
   -PtmdbApiKey="$TMDB_API_KEY" \
   -PcargoBin="$(command -v cargo)" \
   -PndkRoot="$ANDROID_NDK_HOME"
+
 adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
 ```
 
-The Android package id is `ca.jakelandau.filmlogger`; it opens
-`<filesDir>/film_logger.db`. Desktop opens
-`%APPDATA%\ca.jakelandau.filmlogger\watch_log.db` on Windows or
-`$XDG_CONFIG_HOME/ca.jakelandau.filmlogger/watch_log.db` elsewhere. Android
-release in-place updates preserve the database as long as the package id and
-signing key stay unchanged.
+Build a local desktop package:
 
-Releases publish Windows x64/ARM64 Inno Setup installers, Linux x64/ARM64 DEB
-and RPM, a signed Android APK, and an Ed25519-signed `SHA256SUMS` manifest. The
-client verifies the
-manifest and artifact before installing. Settings > Updates offers a Default
-(or stable) channel and a Pre-release channel. See
-[`docs/RELEASING.md`](docs/RELEASING.md) and [`AGENTS.md`](AGENTS.md) for the
-full commands and invariants.
+```sh
+# Windows installer
+bash ./gradlew :desktopApp:packageWindowsInstaller \
+  -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"
 
-### Desktop rendering diagnostics
+# Linux DEB and RPM
+bash ./gradlew :desktopApp:packageDeb :desktopApp:packageRpm \
+  -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"
+```
 
-If the desktop window looks soft on a scaled display, FilmLogger appends one
-line per launch to `desktop-diagnostics.log` in the per-user cache folder
-(`%LOCALAPPDATA%\ca.jakelandau.filmlogger` on Windows,
-`$XDG_CACHE_HOME/ca.jakelandau.filmlogger` elsewhere). Windows uses the OpenGL
-Skiko renderer by default when display scaling is fractional (125%, 150%),
-because Direct3D softens the client area at those scales. To test a different
-renderer, put `OPENGL`, `DIRECT3D`, or `SOFTWARE` in `render-api.txt` in that
-folder and restart the app.
+Build a signed Android release APK by putting your keystore and signing credentials outside the repository (`ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, or `~/.filmlogger/release-signing.properties`):
+
+```sh
+bash ./gradlew :androidApp:assembleRelease \
+  -PrequireReleaseSigning=true \
+  -PappVersion=0.1.0 -PappVersionCode=1 \
+  -PtmdbApiKey="$TMDB_API_KEY" \
+  -PcargoBin="$(command -v cargo)" \
+  -PndkRoot="$ANDROID_NDK_HOME"
+```
+
+The build regenerates the Kotlin UniFFI bindings automatically. Release tags and CI handle platform-specific version normalization and artifact naming; see [docs/RELEASING.md](docs/RELEASING.md) for the release pipeline.
+
+### Swift foundations
+
+From the repository root on macOS:
+
+```sh
+bash apps/swift-client/scripts/test.sh
+```
+
+This generates the Swift UniFFI bindings and runs the `FilmLoggerKit` tests. There is no SwiftUI app target yet.
+
+## Maintenance Links
+
+Are you an agent? Go check out [AGENTS.md](AGENTS.md), robot friend! Happy vibecoding to you!
+
+Are you looking for release instructions? Go check them out in [RELEASING.md](docs/RELEASING.md)!
+
+Finally, are you just looking for the [CHANGELOG.md](CHANGELOG.md) file? There you go!
 
 ## License
 
-Licensed under the [GNU Affero General Public License v3 (or later)](LICENSE).
+FilmLogger is licensed under the [GNU Affero General Public License v3 (or later)](LICENSE). Even though the client apps are currently just desktop apps, the fact that the backend Rust library COULD be used for a webservice means I do not want to allow some cloud-based app to embrace, extend, extinguish, and thus we are using AGPL rather than just GPL. Follow the license, or else.
 
-FilmLogger is a local desktop and Android app, but the AGPL closes the
-application-service loophole: anyone who hosts a modified version of this code
-as a network service must offer its complete corresponding source to that
-service's users. Third-party dependency licenses remain compatible with
-AGPL-3.0-or-later; see [`THIRD_PARTY.md`](THIRD_PARTY.md) for the inventory and
-the compatibility notes.
+Third-party dependencies have their licenses and license compatibility docuemnted in [THIRD_PARTY.md](THIRD_PARTY.md), and all are AGPL-v3.0-or-later compatible.

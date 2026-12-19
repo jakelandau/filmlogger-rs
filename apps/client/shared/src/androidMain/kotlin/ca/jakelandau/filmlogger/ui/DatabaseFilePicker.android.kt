@@ -58,11 +58,19 @@ actual fun rememberDatabaseFilePicker(): DatabaseFilePicker {
             }
             uri?.let {
                 withContext(Dispatchers.IO) {
-                    val file = File(context.cacheDir, "film-logger-import.db")
-                    context.contentResolver.openInputStream(it)?.use { input ->
-                        file.outputStream().use { output -> input.copyTo(output) }
-                    } ?: error("Cannot open the selected file")
-                    file
+                    val file = File(
+                        context.cacheDir,
+                        "film-logger-import-${java.util.UUID.randomUUID()}.db",
+                    )
+                    try {
+                        context.contentResolver.openInputStream(it)?.use { input ->
+                            file.outputStream().use { output -> input.copyTo(output) }
+                        } ?: error("Cannot open the selected file")
+                    } catch (t: Throwable) {
+                        file.delete()
+                        throw t
+                    }
+                    ImportSource(file) { file.delete() }
                 }
             }
         },

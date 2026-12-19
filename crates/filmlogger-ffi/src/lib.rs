@@ -14,9 +14,9 @@ pub mod types;
 use std::sync::{Arc, Mutex};
 
 use crate::types::{
-    Collection, FilmId, FilmListEntry, FilmMetadata, FilmPage, Format, FormatCatalog, FormatParts,
-    LoggerError, Movie, NewLogDetails, RatingBoard, SearchPage, Settings, Stats, StatsScope,
-    UpdateChannel, Venue, WatchLog,
+    AppSnapshot, Collection, FilmId, FilmListEntry, FilmMetadata, FilmPage, Format, FormatCatalog,
+    FormatParts, LoggerError, Movie, NewLogDetails, RatingBoard, SearchPage, Settings, Stats,
+    StatsScope, UpdateChannel, Venue, WatchLog,
 };
 use filmlogger_rs::FilmLogger;
 
@@ -25,6 +25,16 @@ use filmlogger_rs::FilmLogger;
 #[derive(uniffi::Object)]
 pub struct Logger {
     inner: Mutex<FilmLogger>,
+}
+
+impl Logger {
+    /// Lock the logger, turning a poisoned mutex into a normal FFI error rather
+    /// than panicking across the boundary.
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, FilmLogger>, LoggerError> {
+        self.inner.lock().map_err(|_| LoggerError::Database {
+            detail: "logger state is unavailable".to_owned(),
+        })
+    }
 }
 
 /// `#[uniffi::export]` exposes the methods to Kotlin; the owned `String`
@@ -57,9 +67,7 @@ impl Logger {
     /// Returns TMDB or HTTP errors.
     pub fn search(&self, query: String, page: i32) -> Result<SearchPage, LoggerError> {
         let page = self
-            .inner
-            .lock()
-            .expect("logger poisoned")
+            .lock()?
             .search(&query, page)
             .map_err(LoggerError::from)?;
         Ok(page.into())
@@ -77,9 +85,7 @@ impl Logger {
     /// TMDB/HTTP errors.
     pub fn find_imdb(&self, imdb_id: String) -> Result<Movie, LoggerError> {
         let movie = self
-            .inner
-            .lock()
-            .expect("logger poisoned")
+            .lock()?
             .find_imdb(&imdb_id)
             .map_err(LoggerError::from)?;
         Ok(movie.into())
@@ -104,9 +110,7 @@ impl Logger {
     ) -> Result<WatchLog, LoggerError> {
         let details = details.to_core()?;
         let log = self
-            .inner
-            .lock()
-            .expect("logger poisoned")
+            .lock()?
             .add_film(tmdb_id, venue.into(), format.into(), &details)
             .map_err(LoggerError::from)?;
         Ok(log.into())
@@ -123,12 +127,7 @@ impl Logger {
     /// Returns [`LoggerError::LogNotFound`] if the id is not stored.
     pub fn update(&self, log: WatchLog) -> Result<WatchLog, LoggerError> {
         let core_log = log.to_core()?;
-        let updated = self
-            .inner
-            .lock()
-            .expect("logger poisoned")
-            .update(core_log)
-            .map_err(LoggerError::from)?;
+        let updated = self.lock()?.update(core_log).map_err(LoggerError::from)?;
         Ok(updated.into())
     }
 
@@ -142,11 +141,7 @@ impl Logger {
     ///
     /// Returns a database error on a write failure.
     pub fn delete(&self, id: i64) -> Result<bool, LoggerError> {
-        self.inner
-            .lock()
-            .expect("logger poisoned")
-            .delete(id)
-            .map_err(LoggerError::from)
+        self.lock()?.delete(id).map_err(LoggerError::from)
     }
 
     /// All logs, most recently watched first.
@@ -159,12 +154,7 @@ impl Logger {
     ///
     /// Returns a database error on a read failure.
     pub fn list(&self) -> Result<Vec<WatchLog>, LoggerError> {
-        let logs = self
-            .inner
-            .lock()
-            .expect("logger poisoned")
-            .list()
-            .map_err(LoggerError::from)?;
+        let logs = self.lock()?.list().map_err(LoggerError::from)?;
         Ok(logs.into_iter().map(Into::into).collect())
     }
 
@@ -178,12 +168,7 @@ impl Logger {
     ///
     /// Returns a database error on a read failure.
     pub fn stats(&self) -> Result<Stats, LoggerError> {
-        let stats = self
-            .inner
-            .lock()
-            .expect("logger poisoned")
-            .stats()
-            .map_err(LoggerError::from)?;
+        let stats = self.lock()?.stats().map_err(LoggerError::from)?;
         Ok(stats.into())
     }
 
@@ -198,9 +183,7 @@ impl Logger {
     /// Returns a database or invalid-range error on failure.
     pub fn stats_for(&self, scope: StatsScope) -> Result<Stats, LoggerError> {
         let stats = self
-            .inner
-            .lock()
-            .expect("logger poisoned")
+            .lock()?
             .stats_for(scope.into())
             .map_err(LoggerError::from)?;
         Ok(stats.into())
@@ -216,12 +199,7 @@ impl Logger {
     ///
     /// Returns a database error on a read failure.
     pub fn settings(&self) -> Result<Settings, LoggerError> {
-        let settings = self
-            .inner
-            .lock()
-            .expect("logger poisoned")
-            .settings()
-            .map_err(LoggerError::from)?;
+        let settings = self.lock()?.settings().map_err(LoggerError::from)?;
         Ok(settings.into())
     }
 
@@ -231,10 +209,7 @@ impl Logger {
     ///
     /// Panics if the logger's internal mutex is poisoned.
     pub fn rating_boards(&self) -> Vec<RatingBoard> {
-        self.inner
-            .lock()
-            .expect("logger poisoned")
-            .rating_boards()
+        filmlogger_rs::rating_boards()
             .into_iter()
             .map(Into::into)
             .collect()
@@ -250,9 +225,7 @@ impl Logger {
     ///
     /// Returns a database error on a write failure.
     pub fn set_selected_board(&self, board: String) -> Result<(), LoggerError> {
-        self.inner
-            .lock()
-            .expect("logger poisoned")
+        self.lock()?
             .set_selected_board(&board)
             .map_err(LoggerError::from)
     }
@@ -267,9 +240,7 @@ impl Logger {
     ///
     /// Returns a database error on a write failure.
     pub fn set_update_channel(&self, channel: UpdateChannel) -> Result<(), LoggerError> {
-        self.inner
-            .lock()
-            .expect("logger poisoned")
+        self.lock()?
             .set_update_channel(channel.into())
             .map_err(LoggerError::from)
     }
@@ -284,11 +255,7 @@ impl Logger {
     ///
     /// Returns an I/O or database error on a write failure.
     pub fn export_to(&self, dest: String) -> Result<(), LoggerError> {
-        self.inner
-            .lock()
-            .expect("logger poisoned")
-            .export_to(dest)
-            .map_err(LoggerError::from)
+        self.lock()?.export_to(dest).map_err(LoggerError::from)
     }
 
     /// Replace the database contents from `src`.
@@ -301,7 +268,7 @@ impl Logger {
     ///
     /// Returns an I/O or database error on a read failure.
     pub fn import_from(&self, src: String) -> Result<(), LoggerError> {
-        let mut logger = self.inner.lock().expect("logger poisoned");
+        let mut logger = self.lock()?;
         logger.import_from(src).map_err(LoggerError::from)
     }
 
@@ -324,9 +291,7 @@ impl Logger {
     ) -> Result<WatchLog, LoggerError> {
         let details = details.to_core()?;
         let log = self
-            .inner
-            .lock()
-            .expect("logger poisoned")
+            .lock()?
             .log_film(&film_id.into(), venue.into(), format.into(), &details)
             .map_err(LoggerError::from)?;
         Ok(log.into())
@@ -343,9 +308,7 @@ impl Logger {
     /// Returns TMDB or HTTP errors.
     pub fn popular_movies(&self, page: i32) -> Result<SearchPage, LoggerError> {
         let page = self
-            .inner
-            .lock()
-            .expect("logger poisoned")
+            .lock()?
             .popular_movies(page)
             .map_err(LoggerError::from)?;
         Ok(page.into())
@@ -362,9 +325,7 @@ impl Logger {
     /// Returns [`LoggerError::FilmNotFound`] or [`LoggerError::NoTmdbId`].
     pub fn refresh_film(&self, film_id: FilmId) -> Result<FilmMetadata, LoggerError> {
         let film = self
-            .inner
-            .lock()
-            .expect("logger poisoned")
+            .lock()?
             .refresh_film(&film_id.into())
             .map_err(LoggerError::from)?;
         Ok(film.into())
@@ -380,12 +341,7 @@ impl Logger {
     ///
     /// Returns a database error on a read failure.
     pub fn films(&self) -> Result<Vec<FilmListEntry>, LoggerError> {
-        let films = self
-            .inner
-            .lock()
-            .expect("logger poisoned")
-            .films()
-            .map_err(LoggerError::from)?;
+        let films = self.lock()?.films().map_err(LoggerError::from)?;
         Ok(films.into_iter().map(Into::into).collect())
     }
 
@@ -400,9 +356,7 @@ impl Logger {
     /// Returns TMDB or transport errors.
     pub fn collection(&self, collection_id: i64) -> Result<Collection, LoggerError> {
         let collection = self
-            .inner
-            .lock()
-            .expect("logger poisoned")
+            .lock()?
             .collection(collection_id)
             .map_err(LoggerError::from)?;
         Ok(collection.into())
@@ -419,9 +373,7 @@ impl Logger {
     /// Returns TMDB or store errors.
     pub fn ensure_film(&self, tmdb_id: i64) -> Result<FilmMetadata, LoggerError> {
         let film = self
-            .inner
-            .lock()
-            .expect("logger poisoned")
+            .lock()?
             .ensure_film(tmdb_id)
             .map_err(LoggerError::from)?;
         Ok(film.into())
@@ -438,9 +390,7 @@ impl Logger {
     /// Returns TMDB or store errors.
     pub fn add_to_watchlist(&self, tmdb_id: i64) -> Result<FilmMetadata, LoggerError> {
         let film = self
-            .inner
-            .lock()
-            .expect("logger poisoned")
+            .lock()?
             .add_to_watchlist(tmdb_id)
             .map_err(LoggerError::from)?;
         Ok(film.into())
@@ -461,9 +411,7 @@ impl Logger {
         watchlisted: bool,
     ) -> Result<FilmMetadata, LoggerError> {
         let film = self
-            .inner
-            .lock()
-            .expect("logger poisoned")
+            .lock()?
             .set_watchlisted(&film_id.into(), watchlisted)
             .map_err(LoggerError::from)?;
         Ok(film.into())
@@ -480,9 +428,7 @@ impl Logger {
     /// Returns [`LoggerError::FilmNotFound`] if the film is not stored.
     pub fn film_page(&self, film_id: FilmId) -> Result<FilmPage, LoggerError> {
         let page = self
-            .inner
-            .lock()
-            .expect("logger poisoned")
+            .lock()?
             .film_page(&film_id.into())
             .map_err(LoggerError::from)?;
         Ok(page.into())
@@ -503,9 +449,7 @@ impl Logger {
         favorite: bool,
     ) -> Result<FilmMetadata, LoggerError> {
         let film = self
-            .inner
-            .lock()
-            .expect("logger poisoned")
+            .lock()?
             .set_favorite(&film_id.into(), favorite)
             .map_err(LoggerError::from)?;
         Ok(film.into())
@@ -517,11 +461,18 @@ impl Logger {
     ///
     /// Panics if the logger's internal mutex is poisoned.
     pub fn format_catalog(&self) -> FormatCatalog {
-        self.inner
-            .lock()
-            .expect("logger poisoned")
-            .format_catalog()
-            .into()
+        filmlogger_rs::format_catalog().into()
+    }
+
+    /// One consistent refresh payload: logs, films, all-time stats, settings,
+    /// and rating boards.
+    ///
+    /// # Errors
+    ///
+    /// Returns a database or serialization error on failure.
+    pub fn snapshot(&self) -> Result<AppSnapshot, LoggerError> {
+        let snapshot = self.lock()?.snapshot().map_err(LoggerError::from)?;
+        Ok(snapshot.into())
     }
 }
 

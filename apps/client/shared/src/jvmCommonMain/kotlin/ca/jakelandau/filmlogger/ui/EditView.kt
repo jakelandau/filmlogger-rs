@@ -14,7 +14,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,7 +52,6 @@ fun EditView(
     onErrorCleared: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf(log.title) }
     var venue by remember { mutableStateOf(log.venue) }
     var format by remember { mutableStateOf(log.format ?: formatFromParts(formatParts(null, log.venue), log.venue)) }
     var timezone by remember { mutableStateOf(log.timezone ?: TimeUtils.systemZone().id) }
@@ -61,6 +59,7 @@ fun EditView(
         mutableStateOf(TimeUtils.toLocalInput(log.watchedAt, TimeUtils.zone(timezone)))
     }
     var rating by remember { mutableStateOf(log.rating) }
+    var notes by remember { mutableStateOf(log.notes.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -70,7 +69,13 @@ fun EditView(
             onError("Choose a rating")
             return
         }
-        val parsed = TimeUtils.fromLocalInput(watchedAtInput, TimeUtils.zone(timezone))
+        val zone = TimeUtils.zone(timezone)
+        val inputProblem = TimeUtils.localInputProblem(watchedAtInput, zone)
+        if (inputProblem != null) {
+            onError(inputProblem)
+            return
+        }
+        val parsed = TimeUtils.fromLocalInput(watchedAtInput, zone)
         if (parsed.isEmpty()) {
             onError("Invalid watched-at date or time zone")
             return
@@ -78,15 +83,15 @@ fun EditView(
         busy = true
         scope.launch {
             try {
-                withContext(Dispatchers.IO) {
-                    log.title = title
-                    log.venue = venue
-                    log.format = format
-                    log.watchedAt = parsed
-                    log.timezone = timezone
-                    log.rating = chosenRating
-                    logger.update(log)
-                }
+                val updated = log.copy(
+                    venue = venue,
+                    format = format,
+                    watchedAt = parsed,
+                    timezone = timezone,
+                    rating = chosenRating,
+                    notes = notes.trim().ifEmpty { null },
+                )
+                withContext(Dispatchers.IO) { logger.update(updated) }
                 onDone()
             } catch (e: LoggerException) {
                 onError(e.userMessage("save failed"))
@@ -125,7 +130,7 @@ fun EditView(
         )
         Spacer(Modifier.height(16.dp))
 
-        OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
+        Text(log.title, style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(12.dp))
 
         LogFields(
@@ -140,6 +145,8 @@ fun EditView(
             onWatchedAt = { watchedAtInput = it },
             rating = rating,
             onRating = { rating = it },
+            notes = notes,
+            onNotes = { notes = it },
         )
         Spacer(Modifier.height(12.dp))
 

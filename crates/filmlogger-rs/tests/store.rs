@@ -591,6 +591,191 @@ fn import_rejects_invalid_file_and_keeps_current_data() {
 }
 
 #[test]
+fn import_rejects_wrong_schema_even_with_current_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("watch_log.db");
+    let source = dir.path().join("unrelated.db");
+    {
+        let conn = Connection::open(&source).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE unrelated (value TEXT NOT NULL);
+             INSERT INTO unrelated (value) VALUES ('not a film log');
+             PRAGMA user_version = 3;",
+        )
+        .unwrap();
+    }
+    let mut store = Store::open(&path).unwrap();
+    store
+        .insert(test_log(
+            FilmId::Imdb("tt0137523".into()),
+            "Fight Club",
+            Venue::Theatre,
+        ))
+        .unwrap();
+
+    let err = store.import_from(&source).unwrap_err();
+    assert!(matches!(err, Error::InvalidImport { .. }), "{err:?}");
+    assert_eq!(store.list().unwrap().len(), 1);
+    assert_eq!(store.list().unwrap()[0].title, "Fight Club");
+}
+
+#[test]
+fn import_rejects_old_schema_with_corrupt_log_and_keeps_live_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("watch_log.db");
+    let source = dir.path().join("v1_corrupt.db");
+    {
+        let conn = Connection::open(&source).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE watch_log (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 watched_at TEXT NOT NULL,
+                 doc TEXT NOT NULL
+             );
+             CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO watch_log (watched_at, doc) VALUES (?1, ?2)",
+            rusqlite::params!["2020-01-01T12:00:00Z", "not-json"],
+        )
+        .unwrap();
+    }
+    let mut store = Store::open(&path).unwrap();
+    let live = store
+        .insert(test_log(
+            FilmId::Imdb("tt0137523".into()),
+            "Fight Club",
+            Venue::Theatre,
+        ))
+        .unwrap();
+
+    let err = store.import_from(&source).unwrap_err();
+    assert!(matches!(err, Error::InvalidImport { .. }), "{err:?}");
+    let listed = store.list().unwrap();
+    assert_eq!(listed, vec![live]);
+}
+
+#[test]
+fn import_rejects_foreign_key_violations() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("watch_log.db");
+    let source = dir.path().join("v3_bad_fk.db");
+    {
+        let conn = Connection::open(&source).unwrap();
+        conn.execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             CREATE TABLE films (
+                 film_id TEXT PRIMARY KEY NOT NULL,
+                 tmdb_id INTEGER,
+                 imdb_id TEXT,
+                 title TEXT NOT NULL,
+                 original_title TEXT,
+                 release_date TEXT,
+                 release_year INTEGER,
+                 runtime_minutes INTEGER,
+                 overview TEXT,
+                 tagline TEXT,
+                 original_language TEXT,
+                 poster_path TEXT,
+                 backdrop_path TEXT,
+                 vote_average REAL,
+                 vote_count INTEGER,
+                 popularity REAL,
+                 adult INTEGER NOT NULL DEFAULT 0,
+                 genres TEXT NOT NULL DEFAULT '[]',
+                 \"cast\" TEXT NOT NULL DEFAULT '[]',
+                 certifications TEXT,
+                 collection TEXT,
+                 favorite INTEGER NOT NULL DEFAULT 0,
+                 watchlisted INTEGER NOT NULL DEFAULT 0,
+                 metadata_refreshed_at TEXT,
+                 created_at TEXT NOT NULL
+             );
+             CREATE TABLE watch_log (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 film_id TEXT NOT NULL REFERENCES films(film_id) ON DELETE CASCADE,
+                 watched_at_ms INTEGER NOT NULL,
+                 doc TEXT NOT NULL
+             );
+             CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             PRAGMA user_version = 3;",
+        )
+        .unwrap();
+        let log = test_log(
+            FilmId::Imdb("tt0137523".into()),
+            "Fight Club",
+            Venue::Theatre,
+        );
+        conn.execute(
+            "INSERT INTO watch_log (film_id, watched_at_ms, doc) VALUES (?1, ?2, ?3)",
+            rusqlite::params![
+                log.film_id.key(),
+                log.watched_at.as_millisecond(),
+                serde_json::to_string(&log).unwrap()
+            ],
+        )
+        .unwrap();
+    }
+    let mut store = Store::open(&path).unwrap();
+    store
+        .insert(test_log(
+            FilmId::Imdb("tt0000001".into()),
+            "Live Film",
+            Venue::Home,
+        ))
+        .unwrap();
+
+    let err = store.import_from(&source).unwrap_err();
+    assert!(matches!(err, Error::InvalidImport { .. }), "{err:?}");
+    assert_eq!(store.list().unwrap().len(), 1);
+    assert_eq!(store.list().unwrap()[0].title, "Live Film");
+}
+
+#[test]
+fn import_migrates_valid_old_schema_after_validation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("watch_log.db");
+    let source = dir.path().join("v2_valid.db");
+    drop(Store::open(&source).unwrap());
+    {
+        let conn = Connection::open(&source).unwrap();
+        conn.execute_batch(
+            "ALTER TABLE films ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
+             PRAGMA user_version = 2;",
+        )
+        .unwrap();
+    }
+    let mut store = Store::open(&path).unwrap();
+    store.import_from(&source).unwrap();
+    assert_eq!(store.list().unwrap().len(), 0);
+    let version: i64 = Connection::open(&path)
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 3);
+}
+
+#[test]
+fn v2_migration_is_idempotent_if_tags_were_already_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v2_no_tags.db");
+    drop(Store::open(&path).unwrap());
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("PRAGMA user_version = 2;").unwrap();
+    }
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.list().unwrap().len(), 0);
+    let version: i64 = Connection::open(&path)
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 3);
+}
+
+#[test]
 fn export_backup_opens_independently() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("watch_log.db");

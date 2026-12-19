@@ -35,6 +35,7 @@ fun Throwable.userMessage(fallback: String): String = when (this) {
     is LoggerException.InvalidImport -> "Import failed: $detail"
     is LoggerException.InvalidExport -> "Export failed: $detail"
     is LoggerException.InvalidStatsScope -> "That statistics period isn't available."
+    is LoggerException.Migration -> detail
     is LoggerException.Io, is LoggerException.Database, is LoggerException.Serde -> fallback
     else -> message?.takeIf { it.isNotBlank() } ?: fallback
 }

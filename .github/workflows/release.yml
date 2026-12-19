@@ -20,6 +20,22 @@ jobs:
       linux_version: ${{ steps.vars.outputs.linux_version }}
       prerelease: ${{ steps.vars.outputs.prerelease }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Validate release tag and commit
+        shell: bash
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Release tag $tag is not a valid semantic version (expected vMAJOR.MINOR.PATCH[-prerelease])."
+            exit 1
+          fi
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Release tag $tag does not point at a commit reachable from main."
+            exit 1
+          fi
       - name: Derive app and package versions
         id: vars
         shell: bash
@@ -41,9 +57,27 @@ jobs:
             echo "prerelease=$prerelease"
           } >> "$GITHUB_OUTPUT"
 
+  verify:
+    name: Verify tagged commit
+    needs: prepare
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v1-release-verify
+      - name: Rust format, lint, and tests
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+
   desktop:
     name: Desktop packages (${{ matrix.label }})
-    needs: prepare
+    needs: [prepare, verify]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -154,7 +188,7 @@ jobs:
 
   android:
     name: Signed Android APK
-    needs: prepare
+    needs: [prepare, verify]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -187,6 +221,7 @@ jobs:
         run: |
           bash ./gradlew \
             assembleRelease \
+            -PrequireReleaseSigning=true \
             -PappVersion="${{ needs.prepare.outputs.version }}" \
             -PappVersionName="${{ needs.prepare.outputs.version }}" \
             -PappVersionCode="${{ github.run_number }}" \
@@ -212,7 +247,7 @@ jobs:
 
   release:
     name: Publish signed release
-    needs: [prepare, desktop, android]
+    needs: [prepare, verify, desktop, android]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
@@ -259,7 +294,22 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: FilmLogger ${{ github.ref_name }}
-          body: "FilmLogger ${{ github.ref_name }}. See the asset list for platform downloads."
+          body: |
+            FilmLogger ${{ github.ref_name }}. See the asset list for platform downloads.
+
+            Included assets: Windows x64/ARM64 Inno Setup installers, Linux x64/ARM64
+            DEB and RPM packages, the signed Android arm64 APK, `SHA256SUMS`, and
+            `SHA256SUMS.sig`.
+
+            Notes:
+            - Windows installers and Linux packages are not code-signed by an OS
+              publisher certificate; desktop updates verify the signed checksum
+              manifest and artifact hash before installation.
+            - Android updates open the release APK in the browser; Android verifies
+              the APK signing certificate. Database backup/restore uses the app's
+              Export database / Import database actions.
+            - Windows prerelease installs from before the Inno Setup transition used
+              MSI packages and need a one-time manual uninstall/reinstall.
           files: dist/*
           generate_release_notes: true
           draft: false

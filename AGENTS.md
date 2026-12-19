@@ -1,8 +1,9 @@
 # AGENTS.md
 
 The agent-facing operating guide for this repository. `README.md` is the
-human-facing quickstart and intentionally omits implementation detail; this file
-is authoritative for agents. Update it whenever commands, invariants, or
+human-facing quickstart, is curated by the maintainer, and intentionally omits
+implementation detail; do not rewrite it unless explicitly asked. This file is
+authoritative for agents. Update it whenever commands, invariants, or
 cross-platform contracts change.
 
 ## Products and layout
@@ -61,8 +62,10 @@ Core library (`crates/filmlogger-rs/src`):
 - `domain.rs` — IDs, formats, legality, validation, serde.
 - `catalog.rs` — `format_catalog()`, shared by the Compose client, the Swift
   foundations, and the future SwiftUI client through the FFI.
-- `store.rs` — schema/migrations, derived projections, stats, import/export.
-- `service.rs` — `FilmLogger` facade.
+- `store.rs` — schema/migrations, derived projections, stats, import/export,
+  corrupt-row-tolerant snapshot reads.
+- `service.rs` — `FilmLogger` facade and the single-lock `LibrarySnapshot` used
+  by client refresh.
 - `tmdb.rs` — blocking TMDB client.
 - `error.rs` — `thiserror` variants.
 
@@ -88,11 +91,22 @@ Compose client:
 - `shared/src/jvmCommonMain/Platform.kt` — `platform()` seam: database/cache
   paths, bundled-asset streams, and URL opening.
 - Other seams: `PlatformBackHandler`, `DateTimePickerButton`,
-  `rememberDatabaseFilePicker`, `updateInstaller`, and `assetUrl`; actuals live
-  in `androidMain`/`desktopMain`.
+  `rememberDatabaseFilePicker`, `updateInstaller`, `verifyEd25519`, and
+  `assetUrl`; actuals live in `androidMain`/`desktopMain`. Desktop verifies
+  update signatures with Bouncy Castle; Android does not ship Bouncy Castle and
+  relies on Android's APK signing verification after the browser handoff.
+- Shared UI state: `UiSavers.kt` holds saveable state for log filters and
+  Stats period; `MainScreen` keeps a saveable-state holder per tab and a
+  collection cache in memory, cleared on database import. `EditView` does not
+  edit TMDB-owned titles; Add/Edit support notes, shown on log cards and film
+  history. `FormatPicker` includes the catalog's Custom escape hatch with text
+  fields for custom technology, auditorium, and medium ids.
 - `shared/src/jvmCommonMain/resources/assets/` — cert icons, flags, not-rated
-  placeholder, and TMDB logo, extracted through `assetUrl`. The per-file asset
-  provenance manifest is
+  placeholder, and TMDB logo, extracted through `assetUrl` into a versioned
+  cache directory. Resolved file URLs are memoized; extraction is atomic and
+  stale version directories are pruned only after 30 days so a concurrently
+  running older install is not disturbed. The per-file asset provenance
+  manifest is
   `shared/src/jvmCommonMain/resources/assets/cert-icons/ATTRIBUTION.md`.
 - `androidApp` — `MainActivity`, manifest, launcher resources, signing config.
 - `desktopApp` — JVM entry point, jpackage app-image/DEB/RPM config,
@@ -185,19 +199,28 @@ it is not a second app-facing API.
    older schema it writes a consistent backup beside the database via SQLite's
    backup API (`<db>.bak-v<old>-<timestamp>`, owner-only on Unix), keeps the
    three newest backups, and reports the backup path in `MigrationFailed` if the
-   migration errors; keep that coverage in `tests/store.rs`. Export uses
-   SQLite's backup API; import validates `user_version` (1 through current) and
-   `PRAGMA integrity_check` before replacing live data; both reject the live
-   database path. Do not replace these with file copies, and do not remove the
+   migration errors; keep that coverage in `tests/store.rs`. Every migration
+   runs in a transaction and stamps `user_version` atomically (the v2->v3 drop
+   is idempotent if the column is already gone). Export uses SQLite's backup
+   API. Import first copies the source via SQLite backup into an in-memory store,
+   migrates and validates it there (schema queries, `integrity_check`,
+   `foreign_key_check`, settings, all films, all logs deserialized and
+   validated, stats), and only then backs it over the live connection; a bad
+   import never touches live data. Export and import reject the live database
+   and its `-wal`/`-shm`/`-journal` companion files. Do not replace these with
+   file copies, and do not remove the
    `#[serde(default)]` compatibility fields from stored JSON documents.
 10. TMDB credentials are compile-time only: `build.rs` reads `TMDB_API_KEY`,
     re-emits it with `cargo:rustc-env`, and
     `COMPILED_API_KEY = option_env!("TMDB_API_KEY")` embeds it. A key starting
     with `eyJ` (v4 Read Access Token) is sent as `Bearer`; anything else is sent
-    as `?api_key=`. A missing key yields `NoCompiledApiKey` at
-    `FilmLogger::open`. Never read the key from the runtime environment, print
-    it, or commit it. Tests use wiremock and `TmdbClient::with_base_url`; only
-    the live smoke hits `api.themoviedb.org`.
+    as `?api_key=`. A missing, empty, or whitespace-only key yields
+    `NoCompiledApiKey` at `FilmLogger::open`. Never read the key from the
+    runtime environment, print it, or commit it. `TmdbClient` does not silently
+    fall back to a default HTTP client if its configured client fails to build;
+    the failure surfaces as a sanitized network error. IMDB ids are
+    percent-encoded as one path segment. Tests use wiremock and
+    `TmdbClient::with_base_url`; only the live smoke hits `api.themoviedb.org`.
 11. The TMDB client is blocking `reqwest`, and SQLite calls are synchronous.
     The Compose client calls the facade and the updater with
     `withContext(Dispatchers.IO)`. Never call them from a UI or main thread.
@@ -214,7 +237,18 @@ it is not a second app-facing API.
     hard-codes a catalog key. Home-medium selection groups
     (`FormatCatalog::medium_groups`, `HomeMediumOption::group`) and the Stats
     `viewings_by_home_group` totals also come from the core catalog; custom
-    media group as `other`.
+    media group as `other`. The picker appends a Custom option with text fields
+    for custom technology/auditorium/medium ids (blank ids default to
+    `"Custom"` in the UI). Client refresh uses `Logger.snapshot()` /
+    `AppSnapshot`, one locked FFI call returning logs, films, all-time stats,
+    settings, rating boards, and `skipped_logs`; do not split the refresh back
+    into separate calls. A single unparseable log row is skipped in the
+    snapshot (counted in `skipped_logs` and surfaced by the UI) while the rest
+    of the library stays usable; `Store::list()` remains strict for callers
+    that need every row. Migration/backup failures use
+    `LoggerError::Migration { detail }` so the client can show the backup path.
+    FFI count conversions saturate consistently, and a poisoned logger mutex
+    maps to a normal error instead of panicking across the boundary.
 13. Generated bindings are build output, not source:
     `apps/client/shared/build/generated/uniffi/` is gitignored and produced by
     the `generateUniffiBindings` Gradle task (host debug cdylib plus the
@@ -264,7 +298,11 @@ it is not a second app-facing API.
     `file:/C:/…` and matches no Coil fetcher, so the image silently stays blank
     (cert icons, flags, the TMDB logo). Extraction is per `APP_VERSION` under
     `<cache>/assets/<version>/` so a rebuilt asset replaces the copy an older
-    build extracted. Bundled SVGs must not style elements through CSS
+    build extracted. Resolved asset URLs are memoized in memory; extraction
+    writes a temporary file and renames it into place, and stale version
+    directories are pruned only after 30 days. Do not reintroduce per-call
+    filesystem checks during composition or delete another version's directory
+    immediately. Bundled SVGs must not style elements through CSS
     `<style>` classes: Skia ignores class rules (desktop renders those paths
     black); use presentation attributes such as `fill="#fff"`. `AssetSvgTest`
     decodes the real assets and checks the TMDB gradient and class-coloured
@@ -323,7 +361,8 @@ it is not a second app-facing API.
 | Client Windows installer | `bash ./gradlew :desktopApp:packageWindowsInstaller -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"` | `apps/client` |
 | Client Linux packages | `bash ./gradlew :desktopApp:packageDeb :desktopApp:packageRpm -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"` | `apps/client`, on Linux |
 | Android debug APK | `bash ./gradlew :androidApp:assembleDebug -PtmdbApiKey="$TMDB_API_KEY" -PcargoBin="$(command -v cargo)" -PndkRoot="$ANDROID_NDK_HOME"` | `apps/client` |
-| Android release APK | `bash ./gradlew :androidApp:assembleRelease -PappVersion=0.1.0 -PappVersionCode=1 -PtmdbApiKey="$TMDB_API_KEY" -PcargoBin="$(command -v cargo)" -PndkRoot="$ANDROID_NDK_HOME"` | `apps/client` |
+| Android lint/release check | `bash ./gradlew :androidApp:lintDebug :androidApp:lintRelease :androidApp:compileReleaseKotlin -PtmdbApiKey="$TMDB_API_KEY" -PcargoBin="$(command -v cargo)" -PndkRoot="$ANDROID_NDK_HOME"` | `apps/client` |
+| Android release APK | `bash ./gradlew :androidApp:assembleRelease -PrequireReleaseSigning=true -PappVersion=0.1.0 -PappVersionCode=1 -PtmdbApiKey="$TMDB_API_KEY" -PcargoBin="$(command -v cargo)" -PndkRoot="$ANDROID_NDK_HOME"` | `apps/client` |
 | Live TMDB smoke | `cargo run -p filmlogger-rs --example tmdb_smoke` | repo root |
 | Regenerate bindings | `bash ./gradlew generateUniffiBindings -PcargoBin="$(command -v cargo)"` | `apps/client` |
 | Generate Swift bindings | `bash apps/swift-client/scripts/generate-bindings.sh` | repo root |
@@ -366,13 +405,21 @@ Notes:
   `cmd /c "gradlew.bat <tasks> -PcargoBin=... -PndkRoot=..."` with `JAVA_HOME`
   set to a full JDK 25 install.
 - Set `ANDROID_NDK_HOME` / `ANDROID_NDK_LATEST_HOME` or pass `-PndkRoot`.
+  There is no machine-specific NDK fallback; the Android `buildArmCdylib` task
+  fails with a clear message when none is configured. The native library is
+  copied into `androidApp/build/generated/jniLibs` (not the source tree).
   Install `cargo-ndk` and add the `aarch64-linux-android` Rust target. The
   Android build produces a host debug cdylib for bindgen and a release
   `aarch64-linux-android` cdylib for the APK.
 - Android release signing reads `ANDROID_KEYSTORE_PATH` /
   `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`, or
-  `~/.filmlogger/release-signing.properties`. The package id and signing key
-  must stay unchanged so in-place updates preserve `film_logger.db`.
+  `~/.filmlogger/release-signing.properties`. Pass
+  `-PrequireReleaseSigning=true` (release workflow does) to make packaging tasks
+  fail before producing an unsigned APK. The package id and signing key must
+  stay unchanged so in-place updates preserve `film_logger.db`. Android Auto
+  Backup and device transfer exclude the WAL-mode database files
+  (`res/xml/backup_rules.xml`, `res/xml/data_extraction_rules.xml`); database
+  movement uses explicit Export/Import, which use SQLite's consistent backup.
 - The A54 (`RZCW81D02XA`) is the compact-width device. Install with
   `adb install -r apps/client/androidApp/build/outputs/apk/debug/androidApp-debug.apk`;
   never uninstall or clear its data. `uiautomator dump` verifies Compose text.
@@ -392,16 +439,23 @@ Notes:
 - CI (`.github/workflows/ci.yml`) runs Rust tests on Windows x64, Linux x64,
   and macOS; a Rust 1.89 MSRV check; `cargo audit` with `.cargo/audit.toml`;
   clippy/fmt/live smoke once on Linux; Compose client tests and Windows
-  installers on Windows x64 and Windows ARM64, with app-image packaging on
-  Linux x64 and Linux ARM64; the Android debug APK on JDK 25; and an uploaded
-  `dependency-reports` artifact from `scripts/generate-dependency-reports.sh`.
+  installers on Windows x64 and Windows ARM64, with app-image packaging plus
+  Linux DEB/RPM packaging and tests on Linux x64 and app-image packaging on
+  Linux ARM64; Android `lintDebug`/`lintRelease`, debug and unsigned release
+  assembly on JDK 25; and an uploaded `dependency-reports` artifact from
+  `scripts/generate-dependency-reports.sh`.
   The macOS row is the Apple compatibility gate: besides host tests it runs
   `cargo check` for `aarch64-apple-ios` and `aarch64-apple-ios-sim` and the
   Swift package smoke test, because macOS/iOS/iPadOS are future Swift-client
   targets even though no client ships yet. The Linux client rows use
   `ubuntu-22.04` so the package runtime keeps the glibc 2.35 floor. Release CI
-  builds Windows x64/ARM64 installers, DEB, RPM, and the signed APK, then signs
-  `SHA256SUMS` with Ed25519.
+  first validates the tag (SemVer shape and reachability from `main`) and runs
+  a `verify` job (`cargo fmt --check`, clippy, workspace tests) before building
+  Windows x64/ARM64 installers, DEB, RPM, and the signed APK, then signs
+  `SHA256SUMS` with Ed25519. `gradle-wrapper.properties` pins the Gradle
+  distribution SHA-256; keep it in step with any wrapper upgrade. Bouncy Castle
+  is a desktop dependency (Ed25519 update verification); do not add it back to
+  `jvmCommonMain` or the Android APK.
 - `createDistributable` can stay UP-TO-DATE after a resource change; use
   `--rerun-tasks` when validating packaged resources. When packaging the same
   checkout on both Windows and Linux locally, delete `desktopApp/build` first:
@@ -452,20 +506,26 @@ GitHub release as a prerelease and keeps it out of `/releases/latest`, so stable
 clients never see it. Never push a stable tag (`v0.2.0`), create a release by
 hand (`gh release create`/`gh release edit --prerelease=false`), or promote an
 existing prerelease — stable cuts are human-only. Tags matching `v*` trigger
-`.github/workflows/release.yml`, which builds the Windows x64/ARM64 Inno
-Setup installers, Linux x64/ARM64 DEB and RPM, and the signed Android APK, then
-publishes `SHA256SUMS` and `SHA256SUMS.sig`. Versions come from the tag
-(Windows installers keep the tag version in `AppVersion` while
-`VersionInfoVersion` uses the numeric base, Linux rewrites `-` to `~`); Android
-uses the Actions run number as `versionCode`.
+`.github/workflows/release.yml`. The prepare job validates the SemVer tag and
+requires the tagged commit to be reachable from `main`; a verify job runs Rust
+format, clippy, and workspace tests before the package jobs start. It builds
+the Windows x64/ARM64 Inno Setup installers, Linux x64/ARM64 DEB and RPM, and
+the signed Android APK (passing `-PrequireReleaseSigning=true`), then publishes
+`SHA256SUMS` and `SHA256SUMS.sig`. Versions come from the tag (Windows
+installers keep the tag version in `AppVersion` while `VersionInfoVersion` uses
+the numeric base, Linux rewrites `-` to `~`); Android uses the Actions run
+number as `versionCode`.
 
 Updaters: the client reads the GitHub latest-release API from `GitHubUpdater.kt`
 (`REPO = "jakelandau/filmlogger-rs"`). `UpdateInstaller.checkForUpdate` only
 looks up the release and selects the host artifact; nothing is downloaded until
 the user confirms in the "Update available" dialog (`Download update` /
 `Not now`). Both the startup check and Settings > Check for Updates open that
-dialog (Android shows it too). On desktop, downloading verifies the Ed25519
-signature over `SHA256SUMS` and the artifact SHA-256 before launching the
+dialog (Android shows it too). Only assets named `filmlogger-<tag>-…` are
+considered, and the cache filename is validated as a bare safe filename.
+Desktop downloads to a `.part` file, verifies the Ed25519 signature over
+`SHA256SUMS` (desktop-scoped `verifyEd25519` actual) and the artifact SHA-256,
+then atomically renames it into place before launching the
 installer: Windows launches one elevated helper that waits for the client to
 exit, runs the new Inno Setup installer silently (`/VERYSILENT
 /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /LOG=<update.log>`), then finds
@@ -492,21 +552,22 @@ Only the tag matters; there is no version file to bump and no manual release
 step. Pushing the tag is the whole action, so get the commit right first.
 
 1. Tag a commit that is already pushed to `main` and green in CI
-   (`gh run list --workflow ci.yml -L 1`). The workflow builds whatever the tag
-   points at, including commits that CI never saw; commit and push first, and do
-   not tag from a feature branch.
-2. Continue the running series shown by `git tag --sort=-v:refname` (currently
-   `v0.1.0-beta.N`) — a new suffix, never a reused tag. The `v` prefix is
-   required: `on.push.tags: ["v*"]` means an unprefixed tag runs nothing.
+   (`gh run list --workflow ci.yml -L 1`). The release workflow rejects tags
+   that are not SemVer-shaped or whose commit is not reachable from `main`, but
+   CI green on the exact commit is still required.
+2. Continue the running series shown by `git tag --sort=-v:refname` — a new
+   suffix, never a reused tag. The `v` prefix is required:
+   `on.push.tags: ["v*"]` means an unprefixed tag runs nothing.
 
    ```sh
-   git tag v0.1.0-beta.N   # N is the next unused suffix
-   git push origin v0.1.0-beta.N
+   git tag v0.1.0-rc.N   # N is the next unused suffix
+   git push origin v0.1.0-rc.N
    gh run list --workflow release.yml -L 1   # then: gh run watch <run-id>
-   gh release view v0.1.0-beta.N --json isPrerelease,assets
+   gh release view v0.1.0-rc.N --json isPrerelease,assets
    ```
 3. A failed run consumes its tag. Tag the next suffix instead of force-moving or
    deleting it, and never flip a published release's prerelease flag.
 4. Leave `## [Unreleased]` in place for a prerelease; only a stable cut renames
-   it to the version heading. The release body and notes come from the workflow,
-   so do not hand-write them.
+   it to the version heading. The workflow supplies the release body with asset
+   and upgrade notes; for a stable cut the maintainer updates the changelog and
+   may curate the release notes on GitHub.

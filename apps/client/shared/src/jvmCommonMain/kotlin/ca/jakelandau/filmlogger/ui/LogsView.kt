@@ -31,7 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,13 +74,21 @@ fun LogsView(
         return
     }
 
-    var text by remember { mutableStateOf("") }
-    var venue by remember { mutableStateOf<Venue?>(null) }
-    var year by remember { mutableStateOf<Int?>(null) }
-    var rating by remember { mutableStateOf<Rating?>(null) }
-    var sort by remember { mutableStateOf(LogSort.RECENT) }
-    var filtersExpanded by remember { mutableStateOf(false) }
-    val filtersActive = venue != null || rating != null
+    var text by rememberSaveable { mutableStateOf("") }
+    var venue by rememberSaveable(stateSaver = NullableVenueSaver) {
+        mutableStateOf<Venue?>(null)
+    }
+    var year by rememberSaveable(stateSaver = NullableIntSaver) {
+        mutableStateOf<Int?>(null)
+    }
+    var rating by rememberSaveable(stateSaver = NullableRatingSaver) {
+        mutableStateOf<Rating?>(null)
+    }
+    var sort by rememberSaveable(stateSaver = LogSortSaver) {
+        mutableStateOf(LogSort.RECENT)
+    }
+    var filtersExpanded by rememberSaveable { mutableStateOf(false) }
+    val filtersActive = venue != null || year != null || rating != null
 
     val years = logs.map { utcYear(it) }.distinct().sortedDescending()
     val visible = filterLogs(logs, text, venue, year, rating, sort)
@@ -243,6 +251,7 @@ private fun LogRow(
                     }
                     LogContext(log)
                     LogFormatBlock(log)
+                    LogNotes(log.notes)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,

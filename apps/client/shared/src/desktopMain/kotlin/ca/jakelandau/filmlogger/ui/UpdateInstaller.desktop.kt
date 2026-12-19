@@ -42,8 +42,8 @@ private object DesktopUpdateInstaller : UpdateInstaller {
         UpdateArtifactKind.LINUX_DEB, UpdateArtifactKind.LINUX_RPM -> {
             ProcessBuilder("xdg-open", artifact.absolutePath).start()
             InstallOutcome(
-                "Opening the package installer. If nothing happens, install " +
-                    "${artifact.name} with your package manager.",
+                "Opening the package installer. Restart FilmLogger after it finishes. " +
+                    "If nothing happens, install ${artifact.name} with your package manager.",
             )
         }
 

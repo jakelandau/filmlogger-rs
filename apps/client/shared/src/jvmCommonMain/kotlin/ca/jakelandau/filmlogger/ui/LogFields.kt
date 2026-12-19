@@ -55,10 +55,12 @@ fun LogFields(
     onWatchedAt: (String) -> Unit,
     rating: Rating?,
     onRating: (Rating) -> Unit,
+    notes: String,
+    onNotes: (String) -> Unit,
 ) {
     FormatFields(catalog, venue, onVenue, format, onFormat, showFormatHeading = true)
     Spacer(Modifier.height(8.dp))
-    ViewingFields(timezone, onTimezone, watchedAtInput, onWatchedAt, rating, onRating)
+    ViewingFields(timezone, onTimezone, watchedAtInput, onWatchedAt, rating, onRating, notes, onNotes)
 }
 
 @Composable
@@ -70,14 +72,20 @@ fun FormatFields(
     onFormat: (Format) -> Unit,
     showFormatHeading: Boolean = false,
 ) {
+    fun selectVenue(next: Venue) {
+        if (next != venue) {
+            onVenue(next)
+            onFormat(defaultFormatFor(catalog, next))
+        }
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioChoice(venue == Venue.THEATRE, { onVenue(Venue.THEATRE) }, "Theatre")
+        RadioChoice(venue == Venue.THEATRE, { selectVenue(Venue.THEATRE) }, "Theatre")
         Spacer(Modifier.width(16.dp))
-        RadioChoice(venue == Venue.HOME, { onVenue(Venue.HOME) }, "Home")
+        RadioChoice(venue == Venue.HOME, { selectVenue(Venue.HOME) }, "Home")
     }
     Spacer(Modifier.height(8.dp))
 
@@ -99,6 +107,8 @@ fun ViewingFields(
     onWatchedAt: (String) -> Unit,
     rating: Rating?,
     onRating: (Rating) -> Unit,
+    notes: String,
+    onNotes: (String) -> Unit,
 ) {
     Text(
         "Time zone",
@@ -151,6 +161,16 @@ fun ViewingFields(
         Spacer(Modifier.width(20.dp))
         RadioChoice(rating == Rating.DOWN, { onRating(Rating.DOWN) }, "👎 Down")
     }
+    Spacer(Modifier.height(12.dp))
+    Text("Notes", style = MaterialTheme.typography.titleSmall)
+    Spacer(Modifier.height(6.dp))
+    OutlinedTextField(
+        value = notes,
+        onValueChange = onNotes,
+        label = { Text("Notes (optional)") },
+        modifier = Modifier.fillMaxWidth(),
+        minLines = 2,
+    )
 }
 
 @Composable

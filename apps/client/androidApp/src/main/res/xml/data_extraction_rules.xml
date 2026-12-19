@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Exclude the WAL-mode SQLite database from backup/transfer; use app export/import. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="film_logger.db" />
+        <exclude domain="file" path="film_logger.db-wal" />
+        <exclude domain="file" path="film_logger.db-shm" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="film_logger.db" />
+        <exclude domain="file" path="film_logger.db-wal" />
+        <exclude domain="file" path="film_logger.db-shm" />
+    </device-transfer>
+</data-extraction-rules>

@@ -114,6 +114,8 @@ pub enum Imax {
 /// Film projection technology.
 #[derive(uniffi::Enum, Clone, PartialEq, Eq, Debug)]
 pub enum Film {
+    /// 16mm film.
+    Mm16,
     /// 35mm film.
     Mm35,
     /// 70mm film, non-IMAX.
@@ -663,6 +665,23 @@ pub struct FilmPage {
     pub stats: FilmStats,
 }
 
+/// One consistent client refresh payload.
+#[derive(uniffi::Record, Clone, PartialEq, Debug)]
+pub struct AppSnapshot {
+    /// Every viewing, most recent first.
+    pub logs: Vec<WatchLog>,
+    /// Every library film with its viewing summary.
+    pub films: Vec<FilmListEntry>,
+    /// All-time aggregate statistics.
+    pub stats: Stats,
+    /// Unparseable log rows skipped while building the snapshot.
+    pub skipped_logs: u32,
+    /// Stored user settings.
+    pub settings: Settings,
+    /// Rating boards available to the board picker.
+    pub rating_boards: Vec<RatingBoard>,
+}
+
 /// The user-supplied details of a new viewing.
 #[derive(uniffi::Record, Clone, PartialEq, Eq, Debug, Default)]
 pub struct NewLogDetails {
@@ -768,6 +787,8 @@ pub enum LoggerError {
     Io { detail: String },
     /// A database failure.
     Database { detail: String },
+    /// A database migration or pre-migration backup failure.
+    Migration { detail: String },
     /// A JSON (de)serialization failure.
     Serde { detail: String },
     /// An HTTP transport failure.
@@ -811,6 +832,7 @@ impl std::fmt::Display for LoggerError {
         match self {
             Self::Io { detail }
             | Self::Database { detail }
+            | Self::Migration { detail }
             | Self::Serde { detail }
             | Self::Http { detail }
             | Self::ProjectionScreenMismatch { detail }

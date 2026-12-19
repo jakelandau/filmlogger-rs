@@ -51,7 +51,7 @@ final class FilmLoggerClientTests: XCTestCase {
 
         let client: FilmLoggerClient
         do {
-            client = try FilmLoggerClient(directory: directory)
+            client = try await FilmLoggerClient.open(directory: directory)
         } catch {
             throw XCTSkip(
                 "Core logger is unavailable in this build " +
@@ -90,6 +90,11 @@ final class FilmLoggerClientTests: XCTestCase {
         XCTAssertTrue(logs.isEmpty)
         let films = try await client.films()
         XCTAssertTrue(films.isEmpty)
+        let snapshot = try await client.snapshot()
+        XCTAssertTrue(snapshot.logs.isEmpty)
+        XCTAssertTrue(snapshot.films.isEmpty)
+        XCTAssertEqual(snapshot.skippedLogs, 0)
+        XCTAssertTrue(snapshot.ratingBoards.contains { $0.region == "US" })
 
         let exportPath = directory.appendingPathComponent("export.db").path
         try await client.exportDatabase(to: exportPath)

@@ -97,7 +97,25 @@ object TimeUtils {
     /** Format a local date-time as the `yyyy-MM-dd HH:mm` edit string. */
     fun formatLocalInput(value: LocalDateTime): String = value.format(localFormatter)
 
-    /** A `zone` wall time back to an RFC 3339 instant. Empty on a DST gap. */
+    /**
+     * Whether `value` is a usable `yyyy-MM-dd HH:mm` wall time in `zone`, and
+     * why not when it is rejected. A DST overlap is accepted and resolves to
+     * the earlier instant, matching [fromLocalInput].
+     */
+    fun localInputProblem(value: String, zone: ZoneId = systemZone()): String? {
+        val local = parseLocalInput(value)
+            ?: return "Use yyyy-MM-dd HH:mm for the watched-at date and time."
+        return if (zone.rules.getValidOffsets(local).isEmpty()) {
+            "That local time does not exist in ${zone.id} because of a daylight-saving change."
+        } else {
+            null
+        }
+    }
+
+    /**
+     * A `zone` wall time back to an RFC 3339 instant. Empty on an invalid
+     * value or a DST gap; a DST overlap chooses the earlier instant.
+     */
     fun fromLocalInput(value: String, zone: ZoneId = systemZone()): String =
         try {
             val local = LocalDateTime.parse(value, localFormatter)

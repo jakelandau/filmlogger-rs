@@ -32,7 +32,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -130,12 +132,21 @@ fun StatsView(
         return
     }
 
-    var period by remember { mutableStateOf<StatsPeriod>(StatsPeriod.AllTime) }
+    var period by rememberSaveable(stateSaver = StatsPeriodSaver) {
+        mutableStateOf<StatsPeriod>(StatsPeriod.AllTime)
+    }
     var loadedPeriod by remember { mutableStateOf<StatsPeriod>(StatsPeriod.AllTime) }
     var scopedStats by remember { mutableStateOf<Stats?>(allTimeStats) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf(0) }
-    val now = remember(period) { Instant.now() }
+    // Keep UTC period bounds and cadence denominators fresh while the screen
+    // stays open across a midnight/month/year boundary.
+    val now by produceState(initialValue = Instant.now(), period) {
+        while (true) {
+            value = Instant.now()
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
     val options = remember(logs, now) {
         buildList {
             add(StatsPeriod.AllTime)
@@ -168,7 +179,7 @@ fun StatsView(
     }
 
     val shownStats = scopedStats?.takeIf { loadedPeriod == period }
-    val scopedLogs = remember(logs, period) { logsInPeriod(logs, period, now) }
+    val scopedLogs = remember(logs, period, now) { logsInPeriod(logs, period, now) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val expanded = maxWidth >= CompactWidth

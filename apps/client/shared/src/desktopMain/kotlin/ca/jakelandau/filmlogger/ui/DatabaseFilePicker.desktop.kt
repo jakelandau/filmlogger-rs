@@ -45,7 +45,7 @@ actual fun rememberDatabaseFilePicker(): DatabaseFilePicker = DatabaseFilePicker
                 val downloads = File(System.getProperty("user.home"), "Downloads")
                 if (downloads.isDirectory) chooser.currentDirectory = downloads
                 if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
-                    chooser.selectedFile
+                    chooser.selectedFile?.let { ImportSource(it) }
                 } else {
                     null
                 }

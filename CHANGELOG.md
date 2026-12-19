@@ -94,6 +94,9 @@ example `## [0.1.0] - 2026-11-15`.
 - Stats shows Home formats (Disc, Tape, Digital & broadcast, plus Other for
   legacy custom media) as category bars mirroring Theatre formats, with exact
   Home media grouped beneath by category and share of home viewings.
+- The format picker now exposes the catalog's Custom option with text fields for
+  unlisted projection technologies, auditoriums, and home media.
+- 16mm film is a built-in Film projection option alongside 35mm and 70mm.
 
 ### Changed
 
@@ -164,9 +167,10 @@ example `## [0.1.0] - 2026-11-15`.
   chart, projection family is a pie chart, year/month/weekday share one
   switchable view (months labelled `June 2020`), and hourly viewings became four
   time-of-day quadrants from midnight. Total runtime stays on the page.
-- The core `Stats` payload drops the now-unused fields (`first_viewed_at`,
-  `last_viewed_at`, `top_films`, `viewings_by_screen`, `ratings.unrated`) and
-  returns months oldest first as labelled rows.
+- The core `Stats` payload drops the now-unused `top_films` and
+  `viewings_by_screen` fields and returns months oldest first as labelled
+  rows; scoped stats keep first and last viewing instants, unrated rating
+  counts, and the reworked rewatch rankings.
 - Log cards on both platforms group each viewing in four tiers: title with a
   muted year and a Rewatch tag, the viewing date/time with a Theatre or Home tag,
   the stored format (family badge, summary, flags), then the rating symbol and
@@ -192,7 +196,7 @@ example `## [0.1.0] - 2026-11-15`.
 - Film pages show the cast as a horizontally scrolling row of portrait cards
   with the actor's name and character below each photo.
 - Release tags with a prerelease suffix now publish as GitHub prereleases, with
-  desktop package versions normalized for MSI, DEB, and RPM validation.
+  desktop package versions normalized for installer, DEB, and RPM validation.
 - The Films tab puts its search field and Search TMDB button on one row at
   600 dp and wider, with Favorites below the section chips, and wide-screen
   navigation rail items are vertically centred.
@@ -200,8 +204,6 @@ example `## [0.1.0] - 2026-11-15`.
   fractional (125% or 150%), where the Direct3D backend softened the whole
   client area; `render-api.txt` or `FILMLOGGER_RENDER_API` can force
   `DIRECT3D` or `SOFTWARE`.
-- The Windows MSI finish page offers a checked-by-default "Launch FilmLogger"
-  checkbox for fresh installs and upgrades.
 - A newer release now shows an "Update available" dialog with Download &
   Install / Not now (from the startup check and Settings) instead of
   downloading and launching the installer automatically on launch.
@@ -218,8 +220,8 @@ example `## [0.1.0] - 2026-11-15`.
   home format groups, home-media details, ratings, flags, charts, ranked rows,
   and charts each have distinct swatches while keeping text labels and counts.
 - On Windows the built-in update helper relaunches FilmLogger through Explorer
-  after a successful MSI replacement, so the updated app opens at the user's
-  normal integrity level.
+  after a successful install, so the updated app opens at the user's normal
+  integrity level.
 - CI keeps macOS Rust tests as an Apple-compatibility gate, adds iOS target
   checks and the Swift smoke test, cancels stale PR runs, runs desktop tests on
   Windows/Linux x64 only, and drops redundant Rust platform rows and the empty
@@ -237,6 +239,19 @@ example `## [0.1.0] - 2026-11-15`.
 - CI now enforces the Rust 1.89 MSRV, runs RustSec `cargo audit` with a
   documented build-only advisory exception, and uploads generated Rust/Gradle
   dependency and license reports as an artifact.
+
+- Client refresh now uses one locked `AppSnapshot` call that decodes logs once
+  for both the log list and all-time stats, instead of separate list/films/
+  stats/settings/boards calls that could interleave with writes.
+- Migration/backup failures surface a user-facing error with the backup path,
+  and FFI count conversions saturate consistently.
+- Android builds no longer ship Bouncy Castle in the APK; Ed25519 update
+  verification is a desktop-only actual. The Gradle wrapper distribution
+  checksum is pinned.
+- CI now packages Linux DEB/RPM on the release host and runs Android lint plus
+  debug/release assembly; the release workflow validates the SemVer tag and
+  `main` ancestry and runs a Rust format/clippy/test verify job before
+  publishing.
 
 ### Removed
 
@@ -285,7 +300,34 @@ example `## [0.1.0] - 2026-11-15`.
   on Windows and Linux.
 - Desktop database import/export uses a Swing file chooser, avoiding a JVM crash
   in the native AWT dialog.
-- Windows updates now uninstall the installed MSI product before running the new
-  package. Prereleases share the stable version and therefore the MSI
-  ProductCode, so the previous flow re-ran the same product and exited without
-  installing anything.
+- Database imports are migrated and fully validated in a temporary copy before
+  the live database is touched, migrations run transactionally, and export/import
+  reject live SQLite companion files.
+- A viewing's format no longer stays bound to the previous venue after switching
+  between Theatre and Home.
+- The Edit viewing screen no longer offers a title field that TMDB-owned film
+  metadata would overwrite on save; edits are saved from a copy rather than
+  mutating list state.
+- Notes can be entered in Add/Edit and are shown on log cards and film history.
+- Settings reload immediately after a database import, and a corrupted loading
+  label was corrected.
+- Windows 200% integer scaling keeps Skiko's default renderer; only fractional
+  scaling selects OpenGL.
+- An empty or whitespace-only compiled TMDB key is treated as missing, and
+  `TmdbClient` no longer falls back silently if its configured HTTP client
+  cannot be built.
+- Collection load failures now show an error with retry instead of an empty
+  state, and search pagination stays bound to the query that produced its
+  results. Future-dated collection entries are labelled Upcoming and no longer
+  block completion or inflate the missing-to-bucket-list count.
+- Temporary database copies and update downloads are written safely and cleaned
+  up; update asset naming is validated and downloads are renamed into place only
+  after their checksum verifies.
+- Android state survives rotation/config changes, Add uses IME padding, and the
+  WAL-mode database is explicitly excluded from Auto Backup/device transfer in
+  favor of Export/Import.
+- Local-time input explains DST gaps, overlaps resolve to the earlier instant,
+  and Stats period bounds stay fresh while the screen remains open.
+- A single unparseable viewing no longer makes the whole library unopenable: the
+  snapshot skips it, reports the count, and leaves the data available for
+  export.

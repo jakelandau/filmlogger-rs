@@ -22,6 +22,23 @@ use crate::error::Error;
 use crate::store::{Stats, Store};
 use crate::tmdb::{Movie, SearchPage, TmdbClient};
 
+/// One consistent view of the library for a client refresh.
+#[derive(Debug, Clone)]
+pub struct LibrarySnapshot {
+    /// Every viewing, most recent first.
+    pub logs: Vec<WatchLog>,
+    /// Every library film with its viewing summary.
+    pub films: Vec<FilmListEntry>,
+    /// All-time aggregate statistics.
+    pub stats: Stats,
+    /// Unparseable log rows skipped while building the snapshot.
+    pub skipped_logs: usize,
+    /// Stored user settings.
+    pub settings: Settings,
+    /// Rating boards available to the board picker.
+    pub rating_boards: Vec<RatingBoard>,
+}
+
 /// The time range a statistics request covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatsScope {
@@ -185,6 +202,28 @@ impl FilmLogger {
     /// Returns store or serialization errors.
     pub fn films(&self) -> Result<Vec<FilmListEntry>, Error> {
         self.store.list_films()
+    }
+
+    /// One consistent library snapshot for client refresh: logs, films,
+    /// all-time statistics, settings, and rating boards. The logs are decoded
+    /// once and reused for the statistics pass.
+    ///
+    /// # Errors
+    ///
+    /// Returns store or serialization errors.
+    pub fn snapshot(&self) -> Result<LibrarySnapshot, Error> {
+        let (logs, skipped_logs) = self.store.list_lossy()?;
+        let films = self.store.list_films()?;
+        let stats = self.store.stats_from_logs(&logs)?;
+        let settings = self.store.settings()?;
+        Ok(LibrarySnapshot {
+            logs,
+            films,
+            stats,
+            skipped_logs,
+            settings,
+            rating_boards: crate::domain::rating_boards(),
+        })
     }
 
     /// Fetch a TMDB collection and its films.

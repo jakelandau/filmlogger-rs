@@ -24,7 +24,7 @@ import uniffi.filmlogger_rs_ffi.ScreenClass
 enum class FormatFlag(val label: String, val icon: ImageVector) {
     THREE_D("3D", AppIcons.ThreeD),
     HFR("HFR", AppIcons.Hfr),
-    MOTION("Motion", AppIcons.Motion),
+    MOTION("D-BOX", AppIcons.Motion),
 }
 
 /** Presentation flags for a theatre or home viewing. */

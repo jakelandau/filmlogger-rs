@@ -40,4 +40,33 @@ class TimeUtilsTest {
             TimeUtils.logDate("not-a-date", ZoneId.of("America/New_York"), ZoneId.of("UTC")),
         )
     }
+
+    @Test
+    fun dstGapIsRejectedWithAnActionableReason() {
+        val zone = ZoneId.of("America/New_York")
+        val problem = TimeUtils.localInputProblem("2024-03-10 02:30", zone)
+        assertEquals(
+            "That local time does not exist in America/New_York because of a daylight-saving change.",
+            problem,
+        )
+        assertEquals("", TimeUtils.fromLocalInput("2024-03-10 02:30", zone))
+    }
+
+    @Test
+    fun dstOverlapResolvesToTheEarlierInstant() {
+        val zone = ZoneId.of("America/New_York")
+        assertEquals(null, TimeUtils.localInputProblem("2024-11-03 01:30", zone))
+        assertEquals(
+            "2024-11-03T05:30:00Z",
+            TimeUtils.fromLocalInput("2024-11-03 01:30", zone),
+        )
+    }
+
+    @Test
+    fun invalidLocalInputExplainsTheExpectedFormat() {
+        assertEquals(
+            "Use yyyy-MM-dd HH:mm for the watched-at date and time.",
+            TimeUtils.localInputProblem("not a date", ZoneId.of("UTC")),
+        )
+    }
 }

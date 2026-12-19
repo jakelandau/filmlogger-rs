@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -104,6 +105,7 @@ fun AddView(
     var query by remember { mutableStateOf("") }
     var imdbQuery by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<SearchPage?>(null) }
+    var resultsQuery by remember { mutableStateOf("") }
     var popular by remember { mutableStateOf<SearchPage?>(null) }
     var selected by remember { mutableStateOf(preselected?.let { SelectedFilm.fromStored(it) }) }
     var stage by remember {
@@ -121,6 +123,7 @@ fun AddView(
         )
     }
     var rating by remember { mutableStateOf<Rating?>(null) }
+    var notes by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         if (preselected == null) {
@@ -134,12 +137,17 @@ fun AddView(
     }
 
     fun doSearch() {
-        if (query.isBlank()) return
+        val queryText = query.trim()
+        if (queryText.isEmpty()) return
         onErrorCleared()
         busy = true
         scope.launch {
             try {
-                results = withContext(Dispatchers.IO) { logger.search(query.trim(), 1) }
+                val page = withContext(Dispatchers.IO) { logger.search(queryText, 1) }
+                if (query.trim() == queryText) {
+                    results = page
+                    resultsQuery = queryText
+                }
             } catch (e: LoggerException) {
                 onError(e.userMessage("search failed"))
             } finally {
@@ -150,18 +158,24 @@ fun AddView(
 
     fun loadMore() {
         val page = results ?: return
+        val queryText = resultsQuery
+        if (queryText.isEmpty() || query.trim() != queryText) return
         if (page.page >= page.totalPages) return
         onErrorCleared()
         busy = true
         scope.launch {
             try {
-                val next = withContext(Dispatchers.IO) { logger.search(query.trim(), page.page + 1) }
-                results = SearchPage(
-                    next.page,
-                    page.results + next.results,
-                    next.totalPages,
-                    next.totalResults,
-                )
+                val next = withContext(Dispatchers.IO) {
+                    logger.search(queryText, page.page + 1)
+                }
+                if (query.trim() == queryText) {
+                    results = SearchPage(
+                        next.page,
+                        page.results + next.results,
+                        next.totalPages,
+                        next.totalResults,
+                    )
+                }
             } catch (e: LoggerException) {
                 onError(e.userMessage("search failed"))
             } finally {
@@ -217,7 +231,13 @@ fun AddView(
             onError("Choose a rating")
             return
         }
-        val parsed = TimeUtils.fromLocalInput(watchedAtInput, TimeUtils.zone(timezone))
+        val zone = TimeUtils.zone(timezone)
+        val inputProblem = TimeUtils.localInputProblem(watchedAtInput, zone)
+        if (inputProblem != null) {
+            onError(inputProblem)
+            return
+        }
+        val parsed = TimeUtils.fromLocalInput(watchedAtInput, zone)
         if (parsed.isEmpty()) {
             onError("Invalid watched-at date or time zone")
             return
@@ -226,7 +246,7 @@ fun AddView(
         val details = NewLogDetails(
             watchedAt = parsed,
             timezone = timezone,
-            notes = null,
+            notes = notes.trim().ifEmpty { null },
             rating = chosenRating,
         )
         busy = true
@@ -253,6 +273,7 @@ fun AddView(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .imePadding()
             .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
     ) {
         val s = selected
@@ -262,7 +283,10 @@ fun AddView(
             Row(Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = query,
-                    onValueChange = { query = it },
+                    onValueChange = {
+                        query = it
+                        if (it.trim() != resultsQuery) results = null
+                    },
                     modifier = Modifier.weight(1f),
                     label = { Text("Search films") },
                 )
@@ -293,7 +317,11 @@ fun AddView(
             val page = results ?: popular
             if (page != null) {
                 Text(
-                    if (results == null) "Popular right now" else "Results",
+                    if (results == null) {
+                        "Popular right now"
+                    } else {
+                        "Results for “$resultsQuery”"
+                    },
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Spacer(Modifier.height(8.dp))
@@ -358,6 +386,8 @@ fun AddView(
                         onWatchedAt = { watchedAtInput = it },
                         rating = rating,
                         onRating = { rating = it },
+                        notes = notes,
+                        onNotes = { notes = it },
                         busy = busy,
                         onLog = { doAdd() },
                         onBack = { stage = AddStage.FORMAT },
@@ -505,6 +535,8 @@ private fun DetailCard(
     onWatchedAt: (String) -> Unit,
     rating: Rating?,
     onRating: (Rating) -> Unit,
+    notes: String,
+    onNotes: (String) -> Unit,
     busy: Boolean,
     onLog: () -> Unit,
     onBack: () -> Unit,
@@ -558,6 +590,8 @@ private fun DetailCard(
                 onWatchedAt = onWatchedAt,
                 rating = rating,
                 onRating = onRating,
+                notes = notes,
+                onNotes = onNotes,
             )
             Spacer(Modifier.height(16.dp))
 

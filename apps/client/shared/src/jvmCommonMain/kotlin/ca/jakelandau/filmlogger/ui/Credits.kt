@@ -32,7 +32,7 @@ internal val CREDIT_GROUPS = listOf(
             Credit("Coil 3 (Compose, SVG, network)", "Apache-2.0"),
             Credit("OkHttp (via Coil)", "Apache-2.0"),
             Credit("Okio (via OkHttp)", "Apache-2.0"),
-            Credit("Bouncy Castle (Ed25519 verification)", "MIT"),
+            Credit("Bouncy Castle (desktop Ed25519 verification)", "MIT"),
             Credit("Gson (GitHub release parsing)", "Apache-2.0"),
             Credit("JNA", "Apache-2.0 OR LGPL-2.1"),
             Credit("UniFFI", "MPL-2.0"),

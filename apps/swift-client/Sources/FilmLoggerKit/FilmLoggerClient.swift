@@ -13,6 +13,9 @@ public final class FilmLoggerClient: @unchecked Sendable {
 
     /// Open the database at `databasePath` using the TMDB key compiled into
     /// the linked Rust library.
+    ///
+    /// This initializer performs blocking SQLite work on the calling thread.
+    /// Prefer the async ``open(databasePath:)`` factory from UI code.
     public init(databasePath: String) throws {
         logger = try FilmLoggerFFI.Logger.open(path: databasePath)
         queue = DispatchQueue(
@@ -22,12 +25,49 @@ public final class FilmLoggerClient: @unchecked Sendable {
     }
 
     /// Open (or create) `watch_log.db` inside `directory`.
+    ///
+    /// This initializer performs blocking directory and SQLite work on the
+    /// calling thread. Prefer ``open(directory:filename:)`` from UI code.
     public convenience init(directory: URL, filename: String = "watch_log.db") throws {
         try FileManager.default.createDirectory(
             at: directory,
             withIntermediateDirectories: true
         )
         try self.init(databasePath: directory.appendingPathComponent(filename).path)
+    }
+
+    /// Open a client off the caller's actor/thread (including the main actor).
+    public static func open(databasePath: String) async throws -> FilmLoggerClient {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue(
+                label: "ca.jakelandau.filmlogger.open",
+                qos: .userInitiated
+            ).async {
+                do {
+                    continuation.resume(
+                        returning: try FilmLoggerClient(databasePath: databasePath)
+                    )
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    /// Open (or create) `watch_log.db` inside `directory` off the caller's actor.
+    public static func open(
+        directory: URL,
+        filename: String = "watch_log.db"
+    ) async throws -> FilmLoggerClient {
+        try await Task.detached(priority: .userInitiated) {
+            try FileManager.default.createDirectory(
+                at: directory,
+                withIntermediateDirectories: true
+            )
+            return try FilmLoggerClient(
+                databasePath: directory.appendingPathComponent(filename).path
+            )
+        }.value
     }
 
     private func perform<T>(_ work: @escaping @Sendable () -> T) async -> T {
@@ -65,6 +105,13 @@ public final class FilmLoggerClient: @unchecked Sendable {
     public func logs() async throws -> [WatchLog] {
         let logger = self.logger
         return try await performThrowing { try logger.list() }
+    }
+
+    /// One consistent refresh payload: logs, films, all-time stats, settings,
+    /// and rating boards.
+    public func snapshot() async throws -> AppSnapshot {
+        let logger = self.logger
+        return try await performThrowing { try logger.snapshot() }
     }
 
     public func films() async throws -> [FilmListEntry] {

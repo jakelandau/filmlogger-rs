@@ -105,7 +105,7 @@ The client at `apps/client` reuses the Rust core through the
 | Coil 3 (compose, SVG, network-okhttp) | 3.7.0 | Apache-2.0 | <https://github.com/coil-kt/coil/blob/main/LICENSE> |
 | OkHttp (via Coil's network fetcher) | 4.12.1 | Apache-2.0 | <https://github.com/square/okhttp/blob/master/LICENSE.txt> |
 | Okio (via OkHttp) | 3.18.2 | Apache-2.0 | <https://github.com/square/okio/blob/master/LICENSE.txt> |
-| Bouncy Castle (Ed25519 verification) | 1.87 | MIT | <https://www.bouncycastle.org/licence.html> |
+| Bouncy Castle (desktop Ed25519 update-signature verification) | 1.87 | MIT | <https://www.bouncycastle.org/licence.html> |
 | Gson (GitHub release parsing) | 2.15.0 | Apache-2.0 | <https://github.com/google/gson/blob/main/LICENSE> |
 | JNA | 5.19.1 | Apache-2.0 OR LGPL-2.1 | <https://github.com/java-native-access/jna/blob/master/LICENSE> |
 | UniFFI (Kotlin bindings) | 0.33.0 | MPL-2.0 | <https://github.com/mozilla/uniffi-rs/blob/main/LICENSE> |
@@ -129,7 +129,14 @@ coordinates are declared explicitly in the version catalog; the deprecated
 Material Icons Core/Extended artifacts are no longer dependencies because the
 small set of UI icons is bundled as `ImageVector` artwork in `AppIcons.kt`.
 JNA is `compileOnly` in the shared source set and supplied at runtime by each
-target (jar 5.19.1 on desktop, AAR 5.19.1 on Android).
+target (jar 5.19.1 on desktop, AAR 5.19.1 on Android). Bouncy Castle is a
+desktop-only dependency used by the desktop `verifyEd25519` actual; it is not
+included in the Android APK because Android hands update downloads to the
+browser and relies on Android's APK signing verification. Gson, Coil, and JNA
+remain shared. The Gradle wrapper distribution checksum is pinned in
+`gradle/wrapper/gradle-wrapper.properties`; Gradle dependency verification is
+still not configured, so CI's generated dependency reports remain the audit
+artifact.
 
 ## Bundled runtimes
 
@@ -186,7 +193,7 @@ packages:
 | ISC / BSD-3-Clause | rustls-webpki, Skia, subtle | Yes — permissive. |
 | Zlib | foldhash (via the Rust hash-map stack) | Yes — permissive. |
 | MPL-2.0 | uniffi (Rust and generated bindings) | Yes — MPL-2.0 §3.3 explicitly allows a larger work under a secondary license, and AGPL-3.0 is one. The MPL-covered files keep their own license. |
-| MIT (Bouncy Castle) | Ed25519 update-signature verification | Yes — permissive. |
+| MIT (Bouncy Castle) | Desktop Ed25519 update-signature verification (not shipped on Android) | Yes — permissive. |
 | Public domain | SQLite (bundled via rusqlite) | Yes — no conditions. |
 | GPL-2.0-with-Classpath-Exception | bundled Eclipse Temurin / Microsoft Build of OpenJDK 25 LTS runtime | Yes for the combined application: the Classpath Exception permits linking with independent modules under another license (including AGPL-3.0); the JDK runtime remains under GPLv2-with-Classpath-Exception with its bundled legal notices. |
 | Inno Setup license | Windows installer build tool (not distributed) | Yes — build-only custom permissive-style license permits any use, including commercial use, with notices retained; commercial purchase is requested but not required. Generated installers are unrestricted. |

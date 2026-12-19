@@ -37,6 +37,27 @@ const IMAGE_BASE_URL: &str = "https://image.tmdb.org/t/p";
 /// when the key was absent at build time.
 pub static COMPILED_API_KEY: Option<&'static str> = option_env!("TMDB_API_KEY");
 
+/// Treat a missing, empty, or whitespace-only compiled key as absent.
+fn compiled_key_value(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|key| !key.is_empty())
+}
+
+/// Percent-encode one URL path segment so user-supplied ids cannot alter the
+/// request path or query string.
+fn encode_path_segment(value: &str) -> String {
+    use std::fmt::Write as _;
+
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            let _ = write!(encoded, "%{byte:02X}");
+        }
+    }
+    encoded
+}
+
 /// A full movie record (TMDB movie detail / find result).
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -176,7 +197,7 @@ enum Auth {
 /// Blocking (synchronous): the apps call it from a worker thread. The struct
 /// is naturally `Send + Sync`, so it can be shared behind a mutex.
 pub struct TmdbClient {
-    http: reqwest::blocking::Client,
+    http: Option<reqwest::blocking::Client>,
     base_url: String,
     auth: Auth,
 }
@@ -203,7 +224,7 @@ impl TmdbClient {
     /// environment (see [`COMPILED_API_KEY`]).
     #[must_use]
     pub fn from_compiled_key() -> Option<Self> {
-        let api_key = COMPILED_API_KEY?;
+        let api_key = compiled_key_value(COMPILED_API_KEY)?;
         Some(Self::new(api_key))
     }
 
@@ -224,12 +245,15 @@ impl TmdbClient {
         let roots = webpki_root_certs::TLS_SERVER_ROOT_CERTS
             .iter()
             .filter_map(|cert| reqwest::Certificate::from_der(cert.as_ref()).ok());
+        // Keep a construction failure as a surfaceable request error. Falling
+        // back to a fresh default client would silently drop the timeout, user
+        // agent, and pinned root store.
         let http = reqwest::blocking::Client::builder()
             .timeout(Duration::from_secs(15))
             .user_agent(concat!("FilmLogger/", env!("CARGO_PKG_VERSION")))
             .tls_certs_only(roots)
             .build()
-            .unwrap_or_else(|_| reqwest::blocking::Client::new());
+            .ok();
         Self {
             http,
             base_url: base_url.into(),
@@ -239,10 +263,12 @@ impl TmdbClient {
 
     /// Send a `GET` request and deserialize the JSON body.
     fn get<T: DeserializeOwned>(&self, path: &str, query: &[(&str, String)]) -> Result<T, Error> {
-        let mut request = self
-            .http
-            .get(format!("{}{path}", self.base_url))
-            .query(query);
+        let Some(http) = &self.http else {
+            return Err(Error::Http {
+                kind: crate::error::HttpFailure::Other,
+            });
+        };
+        let mut request = http.get(format!("{}{path}", self.base_url)).query(query);
         request = match &self.auth {
             Auth::ApiKey(key) => request.query(&[("api_key", key.as_str())]),
             Auth::Bearer(token) => request.bearer_auth(token),
@@ -314,7 +340,7 @@ impl TmdbClient {
     /// timeout, or other transport errors.
     pub fn find_by_imdb_id(&self, imdb_id: &str) -> Result<Movie, Error> {
         let find: FindResponse = self.get(
-            &format!("/find/{imdb_id}"),
+            &format!("/find/{}", encode_path_segment(imdb_id)),
             &[
                 ("external_source", "imdb_id".to_owned()),
                 ("language", "en".to_owned()),
@@ -672,6 +698,23 @@ mod tests {
             cast: vec![],
             collection: None,
         }
+    }
+
+    #[test]
+    fn empty_compiled_keys_are_treated_as_absent() {
+        assert_eq!(super::compiled_key_value(None), None);
+        assert_eq!(super::compiled_key_value(Some("")), None);
+        assert_eq!(super::compiled_key_value(Some("   \t")), None);
+        assert_eq!(super::compiled_key_value(Some(" key ")), Some("key"));
+    }
+
+    #[test]
+    fn imdb_ids_are_encoded_as_one_path_segment() {
+        assert_eq!(super::encode_path_segment("tt0137523"), "tt0137523");
+        assert_eq!(
+            super::encode_path_segment("../search?x=1"),
+            "..%2Fsearch%3Fx%3D1"
+        );
     }
 
     #[test]

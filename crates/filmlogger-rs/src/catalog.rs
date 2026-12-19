@@ -128,6 +128,7 @@ impl Film {
     #[must_use]
     pub fn key(&self) -> &str {
         match self {
+            Film::Mm16 => "16mm",
             Film::Mm35 => "35mm",
             Film::Mm70 => "70mm",
             Film::Custom(id) => id,
@@ -255,6 +256,7 @@ fn imax_options() -> Vec<FormatOption> {
 /// The film technology options.
 fn film_options() -> Vec<FormatOption> {
     vec![
+        FormatOption::new("16mm", "16mm"),
         FormatOption::new("35mm", "35mm"),
         FormatOption::new("70mm", "70mm"),
     ]
@@ -293,7 +295,11 @@ fn technologies(family: &str) -> Vec<Projection> {
             Projection::Imax(Imax::Laser4KDual),
             Projection::Imax(Imax::Film70mm),
         ],
-        "film" => vec![Projection::Film(Film::Mm35), Projection::Film(Film::Mm70)],
+        "film" => vec![
+            Projection::Film(Film::Mm16),
+            Projection::Film(Film::Mm35),
+            Projection::Film(Film::Mm70),
+        ],
         _ => vec![
             Projection::Dci(Dci::Lamp2K),
             Projection::Dci(Dci::Laser2K),
@@ -473,6 +479,7 @@ fn tech_label(projection: &Projection) -> String {
             Imax::Custom(id) => id,
         },
         Projection::Film(film) => match film {
+            Film::Mm16 => "16mm",
             Film::Mm35 => "35mm",
             Film::Mm70 => "70mm",
             Film::Custom(id) => id,
@@ -588,6 +595,7 @@ mod tests {
             ("imax", "4k_single_laser") => Projection::Imax(Imax::Laser4KSingle),
             ("imax", "4k_dual_laser") => Projection::Imax(Imax::Laser4KDual),
             ("imax", _) => Projection::Imax(Imax::Film70mm),
+            ("film", "16mm") => Projection::Film(Film::Mm16),
             ("film", "35mm") => Projection::Film(Film::Mm35),
             ("film", _) => Projection::Film(Film::Mm70),
             (_, _) => unreachable!(),
@@ -914,6 +922,19 @@ mod tests {
             format_for("film", "35mm", "regular", false, false, false).badge_label(),
             "FILM"
         );
+    }
+
+    #[test]
+    fn film_projection_offers_16mm_alongside_35mm_and_70mm() {
+        let catalog = format_catalog();
+        let technologies: Vec<&str> = catalog.technologies["film"]
+            .iter()
+            .map(|option| option.key.as_str())
+            .collect();
+        assert_eq!(technologies, vec!["16mm", "35mm", "70mm"]);
+        let sixteen = format_for("film", "16mm", "regular", false, false, false);
+        sixteen.validate().unwrap();
+        assert_eq!(sixteen.summary(), "16mm · Regular");
     }
 
     #[test]

@@ -397,6 +397,31 @@ fn log_film_rejects_unknown_film() {
 }
 
 #[test]
+fn snapshot_matches_individual_queries() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("watch_log.db");
+    let server = start_tmdb("Fight Club");
+    let logger = logger_at(&db, &server);
+    logger
+        .add_film(
+            550,
+            Venue::Theatre,
+            theatre_format(),
+            &NewLogDetails::default(),
+        )
+        .unwrap();
+    logger.set_selected_board("GB").unwrap();
+
+    let snapshot = logger.snapshot().unwrap();
+    assert_eq!(snapshot.logs, logger.list().unwrap());
+    assert_eq!(snapshot.films, logger.films().unwrap());
+    assert_eq!(snapshot.stats, logger.stats().unwrap());
+    assert_eq!(snapshot.skipped_logs, 0);
+    assert_eq!(snapshot.settings, logger.settings().unwrap());
+    assert_eq!(snapshot.rating_boards, logger.rating_boards());
+}
+
+#[test]
 fn add_to_watchlist_stores_without_a_viewing() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("watch_log.db");

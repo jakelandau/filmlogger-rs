@@ -288,6 +288,9 @@ pub enum Imax {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Film {
+    /// 16mm film.
+    #[serde(rename = "16mm")]
+    Mm16,
     /// 35mm film.
     #[serde(rename = "35mm")]
     Mm35,

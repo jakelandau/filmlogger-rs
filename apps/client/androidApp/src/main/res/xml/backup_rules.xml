@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The library is a WAL-mode SQLite database. Android Auto Backup cannot copy the
+  database and its WAL atomically, so it is intentionally excluded from cloud
+  backup. Users move data between devices with Settings > Export database and
+  Import database, which use SQLite's consistent backup API.
+-->
+<full-backup-content>
+    <exclude domain="file" path="film_logger.db" />
+    <exclude domain="file" path="film_logger.db-wal" />
+    <exclude domain="file" path="film_logger.db-shm" />
+</full-backup-content>

@@ -47,6 +47,15 @@ class ErrorTextTest {
     }
 
     @Test
+    fun migrationErrorsShowTheBackupPath() {
+        val detail = "database migration failed; a backup was saved at watch_log.db.bak-v2: disk full"
+        assertEquals(
+            detail,
+            LoggerException.Migration(detail).userMessage("Couldn't open FilmLogger."),
+        )
+    }
+
+    @Test
     fun unrelatedThrowablesKeepTheirMessage() {
         assertEquals(
             "raw detail",

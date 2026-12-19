@@ -30,8 +30,8 @@ class FilmSectionsTest {
     private fun entry(film: LibraryFilm, viewings: UInt = 0u): FilmListEntry =
         FilmListEntry(film, viewings, null)
 
-    private fun part(tmdbId: Long, title: String): CollectionPart =
-        CollectionPart(tmdbId, title, null, null, null)
+    private fun part(tmdbId: Long, title: String, releaseDate: String? = null): CollectionPart =
+        CollectionPart(tmdbId, title, releaseDate, null, null)
 
     private fun collection(parts: List<CollectionPart>): Collection =
         Collection(10L, "A Collection", null, null, null, parts)
@@ -125,6 +125,24 @@ class FilmSectionsTest {
                 it.tmdbId == 101L || it.tmdbId == 102L
             },
         )
+    }
+
+    @Test
+    fun upcomingPartsDoNotBlockCompletionOrGetAddedToTheBucketList() {
+        val seen = entry(libraryFilm(101L, "Seen"), 1u)
+        val library = filmLibraryByTmdb(listOf(seen))
+        val parts = listOf(
+            part(101L, "Seen", "2020-01-01"),
+            part(102L, "Upcoming", "2999-01-01"),
+        )
+        val upcomingCollection = collection(parts)
+        val today = java.time.LocalDate.of(2026, 12, 17)
+
+        assertEquals(1, releasedCollectionParts(upcomingCollection, today).size)
+        assertTrue(isCollectionComplete(upcomingCollection, library, today))
+        assertTrue(missingCollectionParts(upcomingCollection, library, today).isEmpty())
+        assertTrue(isUpcomingPart(parts[1], today))
+        assertFalse(isUpcomingPart(parts[0], today))
     }
 
     @Test

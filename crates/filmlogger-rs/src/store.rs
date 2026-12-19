@@ -221,6 +221,32 @@ impl Store {
         self.hydrate(logs, None)
     }
 
+    /// List readable logs while counting unparseable rows.
+    ///
+    /// Used by the app snapshot so one corrupt stored document does not make
+    /// the entire library, statistics, and settings screens unusable. The
+    /// corrupt rows stay in the database and are still included in exports.
+    pub(crate) fn list_lossy(&self) -> Result<(Vec<WatchLog>, usize), Error> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, doc FROM watch_log ORDER BY watched_at_ms DESC, id DESC")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut logs = Vec::new();
+        let mut skipped = 0usize;
+        for row in rows {
+            let (id, doc) = row?;
+            match decode(id, &doc) {
+                Ok(log) => logs.push(log),
+                Err(Error::Serde(_)) => skipped += 1,
+                Err(error) => return Err(error),
+            }
+        }
+        let logs = self.hydrate(logs, None)?;
+        Ok((logs, skipped))
+    }
+
     /// The viewings of one film, most recent first.
     ///
     /// # Errors
@@ -429,20 +455,43 @@ impl Store {
         start: Option<Timestamp>,
         end: Option<Timestamp>,
     ) -> Result<Stats, Error> {
-        let films = self.film_aggregates()?;
-        let board = self.settings()?.selected_board;
         let mut stmt = self
             .conn
             .prepare("SELECT id, doc FROM watch_log ORDER BY watched_at_ms, id")?;
         let mut rows = stmt.query([])?;
-        let mut accumulator = StatsAccumulator::default();
+        let mut logs = Vec::new();
         while let Some(row) = rows.next()? {
             let id: i64 = row.get(0)?;
             let doc: String = row.get(1)?;
-            let log = decode(id, &doc)?;
-            accumulator.record(&log, &films, &board, start, end);
+            logs.push(decode(id, &doc)?);
+        }
+        self.stats_for_ordered_logs(logs.iter(), start, end)
+    }
+
+    /// Aggregate statistics from already-decoded logs, preserving complete
+    /// rewatch history even when only a range is requested. Callers must pass
+    /// logs in `(watched_at, id)` order.
+    fn stats_for_ordered_logs<'a>(
+        &self,
+        logs: impl IntoIterator<Item = &'a WatchLog>,
+        start: Option<Timestamp>,
+        end: Option<Timestamp>,
+    ) -> Result<Stats, Error> {
+        let films = self.film_aggregates()?;
+        let board = self.settings()?.selected_board;
+        let mut accumulator = StatsAccumulator::default();
+        for log in logs {
+            accumulator.record(log, &films, &board, start, end);
         }
         Ok(accumulator.finish())
+    }
+
+    /// Aggregate all-time statistics from hydrated logs without decoding the
+    /// stored documents a second time.
+    pub(crate) fn stats_from_logs(&self, logs: &[WatchLog]) -> Result<Stats, Error> {
+        let mut ordered: Vec<&WatchLog> = logs.iter().collect();
+        ordered.sort_by_key(|log| (log.watched_at, log.id));
+        self.stats_for_ordered_logs(ordered, None, None)
     }
 
     /// The per-film inputs [`Store::stats_in_range`] needs. `runtime_minutes`
@@ -567,11 +616,9 @@ impl Store {
     /// otherwise [`Error::Sqlite`].
     pub fn export_to(&self, dest: impl AsRef<Path>) -> Result<(), Error> {
         let dest = dest.as_ref();
-        if let (Ok(a), Ok(b)) = (dest.canonicalize(), self.path().canonicalize())
-            && a == b
-        {
+        if path_is_live_database_or_sidecar(dest, self.path()) {
             return Err(Error::InvalidExport {
-                detail: "destination is the live database".to_owned(),
+                detail: "destination is the live database or one of its companion files".to_owned(),
             });
         }
         if dest.exists() {
@@ -595,37 +642,74 @@ impl Store {
     /// check; otherwise [`Error::Sqlite`].
     pub fn import_from(&mut self, src: impl AsRef<Path>) -> Result<(), Error> {
         let src = src.as_ref();
-        if let (Ok(a), Ok(b)) = (src.canonicalize(), self.path().canonicalize())
-            && a == b
-        {
+        if path_is_live_database_or_sidecar(src, self.path()) {
             return Err(Error::InvalidImport {
-                detail: "source is the live database".to_owned(),
+                detail: "source is the live database or one of its companion files".to_owned(),
             });
         }
-        let invalid = |e: rusqlite::Error| Error::InvalidImport {
-            detail: e.to_string(),
-        };
-        let source =
-            Connection::open_with_flags(src, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(invalid)?;
+        let invalid = |detail: String| Error::InvalidImport { detail };
+        let source = Connection::open_with_flags(src, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| invalid(format!("could not open import file: {e}")))?;
         let version: i64 = source
             .pragma_query_value(None, "user_version", |row| row.get(0))
-            .map_err(invalid)?;
+            .map_err(|e| invalid(e.to_string()))?;
         if version == 0 || version > SCHEMA_VERSION {
-            return Err(Error::InvalidImport {
-                detail: format!("unsupported schema version {version}"),
-            });
+            return Err(invalid(format!("unsupported schema version {version}")));
         }
-        let check: String = source
-            .query_row("PRAGMA integrity_check", [], |row| row.get(0))
-            .map_err(invalid)?;
-        if check != "ok" {
-            return Err(Error::InvalidImport { detail: check });
+        ensure_integrity(&source).map_err(invalid)?;
+
+        // Validate and migrate a private copy first. The live database is only
+        // touched after every row, constraint, and migration has succeeded.
+        let mut validation_conn =
+            Connection::open_in_memory().map_err(|e| invalid(e.to_string()))?;
+        {
+            let backup =
+                Backup::new(&source, &mut validation_conn).map_err(|e| invalid(e.to_string()))?;
+            backup
+                .run_to_completion(100, Duration::from_millis(10), None)
+                .map_err(|e| invalid(e.to_string()))?;
         }
-        let backup = Backup::new(&source, &mut self.conn)?;
+        drop(source);
+        configure(&validation_conn).map_err(|e| invalid(e.to_string()))?;
+        let validation_store = Self {
+            conn: validation_conn,
+        };
+        validation_store
+            .migrate()
+            .map_err(|e| invalid(e.to_string()))?;
+        validation_store
+            .validate_contents()
+            .map_err(|e| invalid(e.to_string()))?;
+
+        let backup = Backup::new(&validation_store.conn, &mut self.conn)?;
         backup.run_to_completion(100, Duration::from_millis(10), None)?;
         drop(backup);
         configure(&self.conn)?;
-        self.migrate()?;
+        Ok(())
+    }
+
+    /// Validate every table, row, and relationship in a store after migration.
+    fn validate_contents(&self) -> Result<(), Error> {
+        ensure_integrity(&self.conn).map_err(|detail| Error::InvalidImport { detail })?;
+        let mut foreign_keys = self.conn.prepare("PRAGMA foreign_key_check")?;
+        let mut foreign_key_rows = foreign_keys.query([])?;
+        if foreign_key_rows.next()?.is_some() {
+            return Err(Error::InvalidImport {
+                detail: "database has foreign-key violations".to_owned(),
+            });
+        }
+        drop(foreign_key_rows);
+        drop(foreign_keys);
+        let _ = self.settings()?;
+        let films = self.list_films()?;
+        for entry in &films {
+            let _ = self.get_film(&entry.film.film_id)?;
+        }
+        let logs = self.list()?;
+        for log in &logs {
+            log.validate()?;
+        }
+        let _ = self.stats()?;
         Ok(())
     }
 
@@ -648,7 +732,8 @@ impl Store {
 
     /// Create the current schema and stamp [`SCHEMA_VERSION`].
     fn create_schema(&self) -> Result<(), Error> {
-        self.conn.execute_batch(&format!(
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS films (
                 film_id TEXT PRIMARY KEY NOT NULL,
                 tmdb_id INTEGER,
@@ -686,9 +771,10 @@ impl Store {
             );
             CREATE INDEX IF NOT EXISTS watch_log_watched_at ON watch_log(watched_at_ms DESC);
             CREATE INDEX IF NOT EXISTS watch_log_film ON watch_log(film_id, watched_at_ms);
-            CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            PRAGMA user_version = {SCHEMA_VERSION};"
-        ))?;
+            CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        )?;
+        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -696,88 +782,101 @@ impl Store {
     /// v2, preserving every log.
     fn migrate_v1_to_v2(&self) -> Result<(), Error> {
         self.conn.pragma_update(None, "foreign_keys", "OFF")?;
-        let tx = self.conn.unchecked_transaction()?;
-        let rows: Vec<(i64, String, String)> = {
-            let mut stmt = tx.prepare("SELECT id, watched_at, doc FROM watch_log")?;
-            let mapped = stmt.query_map([], |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            })?;
-            mapped.collect::<Result<Vec<_>, _>>()?
-        };
-        tx.execute_batch(
-            "CREATE TABLE films (
-                film_id TEXT PRIMARY KEY NOT NULL,
-                tmdb_id INTEGER,
-                imdb_id TEXT,
-                title TEXT NOT NULL,
-                original_title TEXT,
-                release_date TEXT,
-                release_year INTEGER,
-                runtime_minutes INTEGER,
-                overview TEXT,
-                tagline TEXT,
-                original_language TEXT,
-                poster_path TEXT,
-                backdrop_path TEXT,
-                vote_average REAL,
-                vote_count INTEGER,
-                popularity REAL,
-                adult INTEGER NOT NULL DEFAULT 0,
-                genres TEXT NOT NULL DEFAULT '[]',
-                \"cast\" TEXT NOT NULL DEFAULT '[]',
-                certifications TEXT,
-                collection TEXT,
-                tags TEXT NOT NULL DEFAULT '[]',
-                favorite INTEGER NOT NULL DEFAULT 0,
-                watchlisted INTEGER NOT NULL DEFAULT 0,
-                metadata_refreshed_at TEXT,
-                created_at TEXT NOT NULL
-            );
-            CREATE TABLE watch_log_v2 (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                film_id TEXT NOT NULL REFERENCES films(film_id) ON DELETE CASCADE,
-                watched_at_ms INTEGER NOT NULL,
-                doc TEXT NOT NULL
-            );",
-        )?;
-        for (id, watched_at, doc) in rows {
-            let log: WatchLog =
-                serde_json::from_str(&doc).map_err(|_| Error::InvalidStoredLog { id })?;
-            let watched_at_ms = watched_at
-                .parse::<Timestamp>()
-                .map_err(|_| Error::InvalidStoredLog { id })?
-                .as_millisecond();
-            let film = FilmMetadata::from_log(&log);
-            insert_film_row(&tx, &film, &Timestamp::now().to_string(), true)?;
-            tx.execute(
-                "INSERT INTO watch_log_v2 (id, film_id, watched_at_ms, doc) VALUES (?1, ?2, ?3, ?4)",
-                params![id, log.film_id.key(), watched_at_ms, doc],
+        let result = (|| -> Result<(), Error> {
+            let tx = self.conn.unchecked_transaction()?;
+            let rows: Vec<(i64, String, String)> = {
+                let mut stmt = tx.prepare("SELECT id, watched_at, doc FROM watch_log")?;
+                let mapped = stmt.query_map([], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                })?;
+                mapped.collect::<Result<Vec<_>, _>>()?
+            };
+            tx.execute_batch(
+                "CREATE TABLE films (
+                    film_id TEXT PRIMARY KEY NOT NULL,
+                    tmdb_id INTEGER,
+                    imdb_id TEXT,
+                    title TEXT NOT NULL,
+                    original_title TEXT,
+                    release_date TEXT,
+                    release_year INTEGER,
+                    runtime_minutes INTEGER,
+                    overview TEXT,
+                    tagline TEXT,
+                    original_language TEXT,
+                    poster_path TEXT,
+                    backdrop_path TEXT,
+                    vote_average REAL,
+                    vote_count INTEGER,
+                    popularity REAL,
+                    adult INTEGER NOT NULL DEFAULT 0,
+                    genres TEXT NOT NULL DEFAULT '[]',
+                    \"cast\" TEXT NOT NULL DEFAULT '[]',
+                    certifications TEXT,
+                    collection TEXT,
+                    tags TEXT NOT NULL DEFAULT '[]',
+                    favorite INTEGER NOT NULL DEFAULT 0,
+                    watchlisted INTEGER NOT NULL DEFAULT 0,
+                    metadata_refreshed_at TEXT,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE watch_log_v2 (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    film_id TEXT NOT NULL REFERENCES films(film_id) ON DELETE CASCADE,
+                    watched_at_ms INTEGER NOT NULL,
+                    doc TEXT NOT NULL
+                );",
             )?;
-        }
-        tx.execute_batch(
-            "DROP TABLE watch_log;
-             ALTER TABLE watch_log_v2 RENAME TO watch_log;
-             CREATE INDEX watch_log_watched_at ON watch_log(watched_at_ms DESC);
-             CREATE INDEX watch_log_film ON watch_log(film_id, watched_at_ms);
-             CREATE INDEX films_title ON films(title);
-             CREATE INDEX films_tmdb_id ON films(tmdb_id);",
-        )?;
-        tx.pragma_update(None, "user_version", 2)?;
-        tx.commit()?;
+            for (id, watched_at, doc) in rows {
+                let log: WatchLog =
+                    serde_json::from_str(&doc).map_err(|_| Error::InvalidStoredLog { id })?;
+                log.validate().map_err(|_| Error::InvalidStoredLog { id })?;
+                let watched_at_ms = watched_at
+                    .parse::<Timestamp>()
+                    .map_err(|_| Error::InvalidStoredLog { id })?
+                    .as_millisecond();
+                let film = FilmMetadata::from_log(&log);
+                insert_film_row(&tx, &film, &Timestamp::now().to_string(), true)?;
+                tx.execute(
+                    "INSERT INTO watch_log_v2 (id, film_id, watched_at_ms, doc) VALUES (?1, ?2, ?3, ?4)",
+                    params![id, log.film_id.key(), watched_at_ms, doc],
+                )?;
+            }
+            tx.execute_batch(
+                "DROP TABLE watch_log;
+                 ALTER TABLE watch_log_v2 RENAME TO watch_log;
+                 CREATE INDEX watch_log_watched_at ON watch_log(watched_at_ms DESC);
+                 CREATE INDEX watch_log_film ON watch_log(film_id, watched_at_ms);
+                 CREATE INDEX films_title ON films(title);
+                 CREATE INDEX films_tmdb_id ON films(tmdb_id);",
+            )?;
+            tx.pragma_update(None, "user_version", 2)?;
+            tx.commit()?;
+            Ok(())
+        })();
+        // `PRAGMA foreign_keys` is a no-op inside a transaction, so re-enable
+        // it only after the closure (and its transaction) has finished.
         self.conn.pragma_update(None, "foreign_keys", "ON")?;
-        Ok(())
+        result
     }
 
-    /// Drop the unused `films.tags` column and stamp v3.
+    /// Drop the unused `films.tags` column and stamp v3 atomically.
     fn migrate_v2_to_v3(&self) -> Result<(), Error> {
-        self.conn.execute_batch(
-            "ALTER TABLE films DROP COLUMN tags;
-             PRAGMA user_version = 3;",
+        let tx = self.conn.unchecked_transaction()?;
+        let has_tags: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('films') WHERE name = 'tags'",
+            [],
+            |row| row.get(0),
         )?;
+        if has_tags > 0 {
+            tx.execute_batch("ALTER TABLE films DROP COLUMN tags;")?;
+        }
+        tx.pragma_update(None, "user_version", 3)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -895,6 +994,55 @@ fn configure(conn: &Connection) -> Result<(), Error> {
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     Ok(())
+}
+
+/// Run SQLite's full integrity check and return its first failure detail.
+fn ensure_integrity(conn: &Connection) -> Result<(), String> {
+    let mut stmt = conn
+        .prepare("PRAGMA integrity_check")
+        .map_err(|error| error.to_string())?;
+    let rows = stmt
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|error| error.to_string())?;
+    let results = rows
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
+    if results.len() == 1 && results[0].eq_ignore_ascii_case("ok") {
+        Ok(())
+    } else {
+        Err(results
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| "integrity check failed".to_owned()))
+    }
+}
+
+/// Whether `candidate` resolves to `live` or one of its SQLite companion files.
+fn path_is_live_database_or_sidecar(candidate: &Path, live: &Path) -> bool {
+    if live == Path::new(":memory:") {
+        return false;
+    }
+    let resolve = |path: &Path| {
+        path.canonicalize().ok().or_else(|| {
+            let absolute = std::path::absolute(path).ok()?;
+            let parent = absolute.parent()?.canonicalize().ok()?;
+            Some(parent.join(absolute.file_name()?))
+        })
+    };
+    let Some(live_path) = resolve(live) else {
+        return false;
+    };
+    let Some(candidate_path) = resolve(candidate) else {
+        return false;
+    };
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let mut name = live_path.as_os_str().to_os_string();
+        name.push(suffix);
+        if candidate_path.as_os_str() == name.as_os_str() {
+            return true;
+        }
+    }
+    false
 }
 
 /// Choose a unique pre-migration backup path beside `path`.
@@ -1611,6 +1759,8 @@ pub struct RatingCounts {
 mod tests {
     use std::collections::BTreeMap;
 
+    use rusqlite::params;
+
     use super::{MonthViewings, RatingCounts, Store, VenueCounts};
     use crate::domain::{
         Certifications, Dci, FilmId, FilmMetadata, Format, Genre, HomeMedium, Projection, Rating,
@@ -1693,6 +1843,32 @@ mod tests {
         assert!(store.delete(stored.id).unwrap());
         assert!(!store.delete(stored.id).unwrap());
         assert!(store.get(stored.id).unwrap().is_none());
+    }
+
+    #[test]
+    fn lossy_list_skips_corrupt_rows_and_counts_them() {
+        let store = Store::open_in_memory().unwrap();
+        let film = FilmId::Imdb("tt0137523".into());
+        let valid = store
+            .insert(test_log(film.clone(), "Fight Club", Venue::Theatre))
+            .unwrap();
+        store
+            .conn
+            .execute(
+                "INSERT INTO watch_log (film_id, watched_at_ms, doc) VALUES (?1, ?2, ?3)",
+                params![
+                    film.key(),
+                    valid.watched_at.as_millisecond() + 60_000,
+                    "not-json"
+                ],
+            )
+            .unwrap();
+
+        let (logs, skipped) = store.list_lossy().unwrap();
+        assert_eq!(skipped, 1);
+        assert_eq!(logs.len(), 1);
+        assert_eq!(logs[0].id, valid.id);
+        assert_eq!(logs[0].watch_count, Some(2));
     }
 
     #[test]
@@ -1800,9 +1976,17 @@ mod tests {
 
         match store.export_to(&db) {
             Err(Error::InvalidExport { detail }) => {
-                assert_eq!(detail, "destination is the live database");
+                assert!(detail.contains("live database"), "{detail}");
             }
             other => panic!("expected InvalidExport, got {other:?}"),
+        }
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let mut sidecar = db.as_os_str().to_os_string();
+            sidecar.push(suffix);
+            let err = store
+                .export_to(sidecar)
+                .expect_err("export must not target a companion file");
+            assert!(matches!(err, Error::InvalidExport { .. }));
         }
 
         let export = dir.path().join("export.sqlite");

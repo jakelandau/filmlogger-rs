@@ -3,9 +3,9 @@
 use jiff::Timestamp;
 
 use crate::types::{
-    CastMember, Certification, Certifications, Collection, CollectionPart, CollectionRef,
-    CountEntry, Dci, Film, FilmId, FilmListEntry, FilmMetadata, FilmPage, FilmStats, Format,
-    FormatCatalog, FormatGroup, FormatLegality, FormatOption, FormatParts, Genre,
+    AppSnapshot, CastMember, Certification, Certifications, Collection, CollectionPart,
+    CollectionRef, CountEntry, Dci, Film, FilmId, FilmListEntry, FilmMetadata, FilmPage, FilmStats,
+    Format, FormatCatalog, FormatGroup, FormatLegality, FormatOption, FormatParts, Genre,
     HomeFormatLegality, HomeMedium, HomeMediumOption, Imax, LibraryFilm, LoggerError, Movie,
     MovieSummary, NewLogDetails, Projection, Rating, RatingBoard, RatingCounts, RewatchedFilm,
     ScreenClass, SearchPage, Settings, Stats, StatsScope, UpdateChannel, Venue, VenueCounts,
@@ -144,6 +144,7 @@ impl From<core::Imax> for Imax {
 impl From<Film> for core::Film {
     fn from(f: Film) -> Self {
         match f {
+            Film::Mm16 => core::Film::Mm16,
             Film::Mm35 => core::Film::Mm35,
             Film::Mm70 => core::Film::Mm70,
             Film::Custom { id } => core::Film::Custom(id),
@@ -154,6 +155,7 @@ impl From<Film> for core::Film {
 impl From<core::Film> for Film {
     fn from(f: core::Film) -> Self {
         match f {
+            core::Film::Mm16 => Film::Mm16,
             core::Film::Mm35 => Film::Mm35,
             core::Film::Mm70 => Film::Mm70,
             core::Film::Custom(id) => Film::Custom { id },
@@ -392,6 +394,7 @@ fn imax_parts(imax: &Imax) -> (String, String) {
 
 fn film_parts(film: &Film) -> (String, String) {
     match film {
+        Film::Mm16 => ("16mm".to_owned(), String::new()),
         Film::Mm35 => ("35mm".to_owned(), String::new()),
         Film::Mm70 => ("70mm".to_owned(), String::new()),
         Film::Custom { id } => ("custom".to_owned(), id.clone()),
@@ -459,6 +462,7 @@ fn imax_from_key(key: &str, custom: &str) -> Imax {
 
 fn film_from_key(key: &str, custom: &str) -> Film {
     match key {
+        k if k == core::Film::Mm16.key() => Film::Mm16,
         k if k == core::Film::Mm35.key() => Film::Mm35,
         k if k == core::Film::Mm70.key() => Film::Mm70,
         _ => Film::Custom {
@@ -773,10 +777,8 @@ impl From<core::SearchPage> for SearchPage {
 impl From<core::VenueCounts> for VenueCounts {
     fn from(v: core::VenueCounts) -> Self {
         Self {
-            #[allow(clippy::cast_possible_truncation)]
-            theatre: v.theatre as u32,
-            #[allow(clippy::cast_possible_truncation)]
-            home: v.home as u32,
+            theatre: u32::try_from(v.theatre).unwrap_or(u32::MAX),
+            home: u32::try_from(v.home).unwrap_or(u32::MAX),
         }
     }
 }
@@ -998,8 +1000,7 @@ impl From<core::FilmListEntry> for FilmListEntry {
     fn from(e: core::FilmListEntry) -> Self {
         Self {
             film: e.film.into(),
-            #[allow(clippy::cast_possible_truncation)]
-            viewings: e.viewings as u32,
+            viewings: u32::try_from(e.viewings).unwrap_or(u32::MAX),
             last_watched_at: e.last_watched_at.map(|d| d.to_string()),
         }
     }
@@ -1008,15 +1009,25 @@ impl From<core::FilmListEntry> for FilmListEntry {
 impl From<core::FilmStats> for FilmStats {
     fn from(s: core::FilmStats) -> Self {
         Self {
-            #[allow(clippy::cast_possible_truncation)]
-            viewings: s.viewings as u32,
-            #[allow(clippy::cast_possible_truncation)]
-            theatre: s.theatre as u32,
-            #[allow(clippy::cast_possible_truncation)]
-            home: s.home as u32,
+            viewings: u32::try_from(s.viewings).unwrap_or(u32::MAX),
+            theatre: u32::try_from(s.theatre).unwrap_or(u32::MAX),
+            home: u32::try_from(s.home).unwrap_or(u32::MAX),
             first_watched_at: s.first_watched_at.map(|d| d.to_string()),
             last_watched_at: s.last_watched_at.map(|d| d.to_string()),
             formats: count_entries(s.formats),
+        }
+    }
+}
+
+impl From<core::LibrarySnapshot> for AppSnapshot {
+    fn from(s: core::LibrarySnapshot) -> Self {
+        Self {
+            logs: s.logs.into_iter().map(Into::into).collect(),
+            films: s.films.into_iter().map(Into::into).collect(),
+            stats: s.stats.into(),
+            skipped_logs: u32::try_from(s.skipped_logs).unwrap_or(u32::MAX),
+            settings: s.settings.into(),
+            rating_boards: s.rating_boards.into_iter().map(Into::into).collect(),
         }
     }
 }
@@ -1171,13 +1182,13 @@ impl From<core::Error> for LoggerError {
             core::Error::FilmNotFound => LoggerError::FilmNotFound,
             core::Error::LogNotFound { id } => LoggerError::LogNotFound { id },
             core::Error::SchemaTooNew { version } => LoggerError::SchemaTooNew { version },
-            core::Error::MigrationBackupFailed { path, detail } => LoggerError::Database {
+            core::Error::MigrationBackupFailed { path, detail } => LoggerError::Migration {
                 detail: format!(
                     "could not create database backup at {}: {detail}",
                     path.display()
                 ),
             },
-            core::Error::MigrationFailed { backup, detail } => LoggerError::Database {
+            core::Error::MigrationFailed { backup, detail } => LoggerError::Migration {
                 detail: format!(
                     "database migration failed; a backup was saved at {}: {detail}",
                     backup.display()
@@ -1265,6 +1276,22 @@ mod tests {
         let redacted = redact_api_key(detail);
         assert!(!redacted.contains("secret-value"), "{redacted}");
         assert!(redacted.contains("api_key=***&language=en"), "{redacted}");
+    }
+
+    #[test]
+    fn migration_failures_keep_the_backup_path_in_a_user_facing_variant() {
+        let error = core::Error::MigrationFailed {
+            backup: std::path::PathBuf::from("/tmp/watch_log.db.bak-v2"),
+            detail: "disk full".to_owned(),
+        };
+        let converted: crate::types::LoggerError = error.into();
+        assert!(matches!(
+            converted,
+            crate::types::LoggerError::Migration { .. }
+        ));
+        let message = converted.to_string();
+        assert!(message.contains("watch_log.db.bak-v2"), "{message}");
+        assert!(message.contains("disk full"), "{message}");
     }
 
     #[test]

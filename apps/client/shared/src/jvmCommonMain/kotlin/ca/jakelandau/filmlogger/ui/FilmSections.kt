@@ -1,5 +1,7 @@
 package ca.jakelandau.filmlogger.ui
 
+import java.time.LocalDate
+import java.time.ZoneOffset
 import uniffi.filmlogger_rs_ffi.Collection
 import uniffi.filmlogger_rs_ffi.CollectionPart
 import uniffi.filmlogger_rs_ffi.FilmListEntry
@@ -34,27 +36,46 @@ internal fun visibleLibraryFilms(
     }
 }
 
-/** How many of the collection's films have been seen. */
+private fun utcToday(): LocalDate = LocalDate.now(ZoneOffset.UTC)
+
+/** Whether a collection part has a future release date (invalid/missing dates count as released). */
+internal fun isUpcomingPart(part: CollectionPart, today: LocalDate = utcToday()): Boolean {
+    val date = part.releaseDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    return date != null && date.isAfter(today)
+}
+
+/** Collection entries released on or before [today]. */
+internal fun releasedCollectionParts(
+    collection: Collection,
+    today: LocalDate = utcToday(),
+): List<CollectionPart> = collection.parts.filterNot { isUpcomingPart(it, today) }
+
+/** How many of the collection's released films have been seen. */
 internal fun seenCount(
     collection: Collection,
     libraryByTmdb: Map<Long, FilmListEntry>,
-): Int = collection.parts.count { part ->
+    today: LocalDate = utcToday(),
+): Int = releasedCollectionParts(collection, today).count { part ->
     val viewings = libraryByTmdb[part.tmdbId]?.viewings ?: 0u
     viewings > 0u
 }
 
-/** A collection with no parts is never complete. */
+/** A collection with no released parts is never complete; upcoming parts do not block completion. */
 internal fun isCollectionComplete(
     collection: Collection,
     libraryByTmdb: Map<Long, FilmListEntry>,
-): Boolean = collection.parts.isNotEmpty() &&
-    seenCount(collection, libraryByTmdb) == collection.parts.size
+    today: LocalDate = utcToday(),
+): Boolean {
+    val released = releasedCollectionParts(collection, today)
+    return released.isNotEmpty() && seenCount(collection, libraryByTmdb, today) == released.size
+}
 
-/** Parts neither seen nor on the bucket list. */
+/** Released parts neither seen nor on the bucket list. */
 internal fun missingCollectionParts(
     collection: Collection,
     libraryByTmdb: Map<Long, FilmListEntry>,
-): List<CollectionPart> = collection.parts.filter { part ->
+    today: LocalDate = utcToday(),
+): List<CollectionPart> = releasedCollectionParts(collection, today).filter { part ->
     val entry = libraryByTmdb[part.tmdbId]
     entry == null || (entry.viewings == 0u && !entry.film.watchlisted)
 }

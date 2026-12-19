@@ -135,12 +135,14 @@ kotlin {
             implementation(libs.coil.compose)
             implementation(libs.coil.network.okhttp)
             implementation(libs.coil.svg)
-            implementation(libs.bouncycastle)
             implementation(libs.gson)
         }
 
         getByName("desktopMain").dependencies {
             implementation(libs.jna)
+            // Desktop verifies Ed25519 update signatures; Android hands the
+            // download to the browser and does not ship Bouncy Castle.
+            implementation(libs.bouncycastle)
         }
 
         getByName("androidMain").dependencies {
@@ -162,6 +164,9 @@ tasks.withType<KotlinCompile>().configureEach {
 // Print the failing assertion or exception message in CI, where the HTML test
 // report is not available.
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    // Pure-FFI tests (catalog helpers, snapshot conversion) load the host debug
+    // cdylib through JNA, just like desktop runs do.
+    systemProperty("jna.library.path", workspaceTargetDir.resolve("debug").absolutePath)
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

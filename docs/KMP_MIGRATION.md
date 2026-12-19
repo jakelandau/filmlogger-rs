@@ -1,7 +1,16 @@
 # Compose Multiplatform migration
 
-Status: **complete** (2026-12-10). The Tauri desktop client and the legacy
-Android-only client were removed after the Compose client reached parity.
+> **Historical record — superseded.** This records the migration as it stood
+> on 2026-12-10 and is not the current operating guide. Since then the project
+> moved to JDK 25, Compose Multiplatform 1.13.0, Inno Setup Windows installers
+> (including native Windows ARM64), browser-handled Android updates, and the
+> current release/CI gates. Use [`AGENTS.md`](../AGENTS.md) for commands and
+> invariants and [`docs/RELEASING.md`](RELEASING.md) for the current release
+> process; do not run the MSI/old-toolchain commands below.
+
+Status: **complete migration record** (2026-12-10). The Tauri desktop client
+and the legacy Android-only client were removed after the Compose client
+reached parity.
 
 ## Final layout
 
@@ -128,8 +137,9 @@ bash ./gradlew :androidApp:assembleDebug -PtmdbApiKey="$TMDB_API_KEY" -PcargoBin
 adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
 ```
 
-Linux packaging (`packageDeb`, `packageRpm`) runs in CI (or on a Linux host with
-`fakeroot` and `rpm`).
+Historical note: Linux packaging (`packageDeb`, `packageRpm`) runs in CI and
+on the release hosts; the current commands are in `AGENTS.md` and
+`docs/RELEASING.md`.
 
 ## Required manual release steps
 

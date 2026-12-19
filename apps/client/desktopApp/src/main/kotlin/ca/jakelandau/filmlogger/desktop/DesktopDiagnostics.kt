@@ -33,7 +33,8 @@ internal fun applyRendererOverride() {
 internal fun chooseRenderer(configured: String?, osName: String, screenScale: Double): String? {
     if (configured != null) return configured.uppercase()
     val windows = osName.startsWith("Windows")
-    return if (windows && screenScale > 1.01) "OPENGL" else null
+    val fractional = kotlin.math.abs(screenScale - kotlin.math.round(screenScale)) > 0.01
+    return if (windows && screenScale > 1.01 && fractional) "OPENGL" else null
 }
 
 private fun screenScale(): Double = runCatching {
@@ -52,7 +53,7 @@ private fun screenScale(): Double = runCatching {
 internal fun installCrashHandler() {
     val previous = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-        runCatching {
+        try {
             val log = File(platform().cacheDirectory, "desktop-crash.log")
             if (log.length() > 256 * 1024) log.writeText("")
             log.appendText(
@@ -62,6 +63,8 @@ internal fun installCrashHandler() {
                     append('\n')
                 },
             )
+        } catch (_: Exception) {
+            // Crash logging is best-effort; still forward to the previous handler.
         }
         previous?.uncaughtException(thread, throwable)
     }

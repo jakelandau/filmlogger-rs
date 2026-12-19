@@ -68,6 +68,18 @@ class GitHubUpdaterTest {
     }
 
     @Test
+    fun rejectsUnsafeAssetNames() {
+        assertNull(GitHubUpdater.safeAssetName("../evil.exe"))
+        assertNull(GitHubUpdater.safeAssetName("dir/evil.exe"))
+        assertNull(GitHubUpdater.safeAssetName("dir\\evil.exe"))
+        assertNull(GitHubUpdater.safeAssetName(".."))
+        assertEquals(
+            "filmlogger-v0.2.0-windows-x64.exe",
+            GitHubUpdater.safeAssetName("filmlogger-v0.2.0-windows-x64.exe"),
+        )
+    }
+
+    @Test
     fun parsesChecksumLinesAndStarPrefixes() {
         val parsed = GitHubUpdater.parseChecksums(
             "abc123  film.apk\ndef456 *film.exe\nnot-a-line\n".toByteArray(),

@@ -53,16 +53,7 @@ require_command curl
 require_file "$PUBLIC_KEY"
 
 check_remote() {
-    local temp
-    local branch arch expected
-    local -a expected_commits=()
-    for branch in "${branches[@]}"; do
-        for arch in "${arches[@]}"; do
-            expected="$(ostree --repo="$site/flatpak/repo" \
-                rev-parse "app/$APP_ID/$arch/$branch")" || return 1
-            expected_commits+=("$branch" "$arch" "$expected")
-        done
-    done
+    local temp branch arch expected listing
     temp="$(mktemp -d)"
     export FLATPAK_USER_DIR="$temp/flatpak"
     export XDG_CONFIG_HOME="$temp/config"
@@ -75,26 +66,34 @@ check_remote() {
         rm -rf "$temp"
         return 1
     }
-    local listing
-    listing="$(flatpak remote-ls --user --app --columns=application,branch,arch,commit filmlogger 2>/dev/null)" || {
-        rm -rf "$temp"
-        return 1
-    }
-    rm -rf "$temp"
 
-    # remote-ls prints an abbreviated commit. Require it to be a non-empty
-    # prefix of the full commit recorded in the snapshot we just pushed.
-    local index=0
-    while (( index < ${#expected_commits[@]} )); do
-        branch="${expected_commits[index]}"
-        arch="${expected_commits[index + 1]}"
-        expected="${expected_commits[index + 2]}"
-        index=$((index + 3))
-        awk -v app="$APP_ID" -v branch="$branch" -v arch="$arch" -v expected="$expected" '
-            $1 == app && $2 == branch && $3 == arch && $4 != "" && index(expected, $4) == 1 { found = 1 }
-            END { exit(found ? 0 : 1) }
-        ' <<< "$listing" || return 1
+    for branch in "${branches[@]}"; do
+        for arch in "${arches[@]}"; do
+            expected="$(ostree --repo="$site/flatpak/repo" \
+                rev-parse "app/$APP_ID/$arch/$branch")" || {
+                rm -rf "$temp"
+                return 1
+            }
+            # Without --arch, remote-ls defaults to the host architecture and
+            # would hide the other architecture's ref on a native runner.
+            listing="$(flatpak remote-ls --user --app --arch="$arch" \
+                --columns=application,branch,arch,commit filmlogger 2>/dev/null)" || {
+                rm -rf "$temp"
+                return 1
+            }
+            # remote-ls prints an abbreviated commit. Require it to be a
+            # non-empty prefix of the full commit recorded in the snapshot we
+            # just pushed.
+            awk -v app="$APP_ID" -v branch="$branch" -v arch="$arch" -v expected="$expected" '
+                $1 == app && $2 == branch && $3 == arch && $4 != "" && index(expected, $4) == 1 { found = 1 }
+                END { exit(found ? 0 : 1) }
+            ' <<< "$listing" || {
+                rm -rf "$temp"
+                return 1
+            }
+        done
     done
+    rm -rf "$temp"
     return 0
 }
 

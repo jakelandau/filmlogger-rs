@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=FilmLogger
+Comment=Log films, formats, and venues
+Exec=filmlogger
+Icon=ca.jakelandau.filmlogger
+Terminal=false
+Categories=AudioVideo;Video;
+Keywords=film;movie;cinema;log;diary;
+StartupNotify=true

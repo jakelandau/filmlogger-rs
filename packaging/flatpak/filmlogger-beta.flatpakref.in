@@ -1,0 +1,9 @@
+[Flatpak Ref]
+Title=FilmLogger Beta
+Name=ca.jakelandau.filmlogger
+Branch=beta
+Url=@REPO_URL@
+SuggestRemoteName=filmlogger
+RuntimeRepo=@RUNTIME_REPO@
+IsRuntime=false
+GPGKey=@GPG_KEY@

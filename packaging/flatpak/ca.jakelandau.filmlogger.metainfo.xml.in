@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>ca.jakelandau.filmlogger</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <name>FilmLogger</name>
+  <summary>Log films, formats, and venues</summary>
+  <developer id="ca.jakelandau">
+    <name>Jakelandau</name>
+  </developer>
+  <description>
+    <p>
+      FilmLogger keeps a personal record of the films you have seen, where and
+      when you watched them, the format and venue, and who you watched them with.
+    </p>
+    <p>
+      Browse your viewing history, filter and sort films, and review personal
+      statistics. Film metadata and posters come from The Movie Database (TMDB).
+      Your library is stored locally and can be exported and imported.
+    </p>
+  </description>
+  <launchable type="desktop-id">ca.jakelandau.filmlogger.desktop</launchable>
+  <url type="homepage">https://github.com/jakelandau/filmlogger-rs</url>
+  <url type="bugtracker">https://github.com/jakelandau/filmlogger-rs/issues</url>
+  <url type="vcs-browser">https://github.com/jakelandau/filmlogger-rs</url>
+  <provides>
+    <binary>filmlogger</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@">
+      <description>
+        <p>FilmLogger @VERSION@.</p>
+      </description>
+    </release>
+  </releases>
+</component>

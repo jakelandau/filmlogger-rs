@@ -20,6 +20,7 @@ local.properties
 *.p12
 *.pem
 *.key
+*.asc
 *.sig
 .env
 .env.*
@@ -34,3 +35,4 @@ Thumbs.db
 
 # Local release output
 /release/
+/flatpak-out/

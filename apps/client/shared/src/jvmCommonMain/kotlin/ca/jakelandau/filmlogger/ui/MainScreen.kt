@@ -167,12 +167,15 @@ fun MainScreen() {
             // Restore an open film page after process recreation.
             filmId?.let { openFilm(it) }
             // The startup check only looks for a newer release; installing
-            // waits for the user to confirm in the update dialog.
-            val availability = withContext(Dispatchers.IO) {
-                runCatching { updateInstaller().checkForUpdate(channel) }.getOrNull()
-            }
-            if (availability is UpdateAvailability.Available) {
-                pendingUpdate = availability.update
+            // waits for the user to confirm in the update dialog. Flatpak
+            // installs update through their remote instead.
+            if (updateInstaller().management == UpdateManagement.BUILT_IN) {
+                val availability = withContext(Dispatchers.IO) {
+                    runCatching { updateInstaller().checkForUpdate(channel) }.getOrNull()
+                }
+                if (availability is UpdateAvailability.Available) {
+                    pendingUpdate = availability.update
+                }
             }
         } catch (t: Throwable) {
             // `LoggerException` carries the domain error; anything else (a

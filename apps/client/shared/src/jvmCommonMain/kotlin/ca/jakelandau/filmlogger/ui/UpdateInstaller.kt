@@ -17,6 +17,21 @@ data class AvailableUpdate(
     val kind: UpdateArtifactKind,
 )
 
+/** How this installation receives updates. */
+enum class UpdateManagement {
+    /** The app checks GitHub Releases and installs the matching artifact. */
+    BUILT_IN,
+
+    /** Flatpak owns installation and updates for the sandboxed app. */
+    FLATPAK,
+}
+
+/** User-facing explanation for a Flatpak installation, where the app cannot self-update. */
+const val FLATPAK_UPDATE_GUIDANCE: String =
+    "Updates are managed by Flatpak. Use your software center or run " +
+        "\"flatpak update ca.jakelandau.filmlogger\". Stable and beta builds are " +
+        "selected when you install the Flatpak."
+
 /** The result of checking for a newer release without downloading it. */
 sealed interface UpdateAvailability {
     /** A newer release is available for this host. */
@@ -36,6 +51,10 @@ sealed interface UpdateAvailability {
  * anything is downloaded or a Windows installer is launched.
  */
 interface UpdateInstaller {
+    /** How this installation receives updates; defaults to the built-in updater. */
+    val management: UpdateManagement
+        get() = UpdateManagement.BUILT_IN
+
     /**
      * Check [channel] for a newer release without downloading it.
      *
@@ -47,9 +66,9 @@ interface UpdateInstaller {
      * Start the platform's update handoff for [update], returning a status message.
      *
      * Windows downloads, verifies, and launches the elevated installer and exits
-     * the process; Linux downloads, verifies, and hands the package to
-     * `xdg-open`; Android opens the download in the browser for the user to
-     * install there.
+     * the process; Android opens the download in the browser for the user to
+     * install there. Flatpak installs are updated externally and never reach
+     * this method.
      */
     suspend fun installUpdate(update: AvailableUpdate): String
 }

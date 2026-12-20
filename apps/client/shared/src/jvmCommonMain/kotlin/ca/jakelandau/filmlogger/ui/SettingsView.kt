@@ -351,7 +351,7 @@ fun SettingsView(
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "Default follows stable releases. Pre-release also includes beta and " +
+                "Stable follows stable releases only. Pre-release also includes beta and " +
                     "release-candidate builds.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -473,7 +473,7 @@ fun SettingsView(
 /** The user-facing label for the updater's release channel. */
 private fun updateChannelLabel(channel: UpdateChannel): String = when (channel) {
     UpdateChannel.PRERELEASE -> "Pre-release"
-    UpdateChannel.STABLE -> "Default"
+    UpdateChannel.STABLE -> "Stable"
 }
 
 @Composable

@@ -62,9 +62,9 @@ example `## [0.1.0] - 2026-11-15`.
   on Windows and Android (Flatpak installs update through Flatpak). Releases
   publish an Ed25519-signed `SHA256SUMS` manifest; the client verifies the
   signature and artifact hash before installing the Windows installer or APK.
-- An update-channel setting: Default follows stable releases, while Pre-release
+- An update-channel setting: Stable follows stable releases, while Pre-release
   also includes prereleases and uses semantic-version precedence to upgrade a
-  beta to the stable release later.
+  beta or release candidate to the stable release later.
 - Signing and release documentation, including the required Actions secrets.
 - Third-party license inventory in `THIRD_PARTY.md`.
 - Home-format presentation flags: 3D Blu-ray is labelled and forced to 3D;
@@ -256,6 +256,9 @@ example `## [0.1.0] - 2026-11-15`.
   runs Android lint plus debug/release assembly; the release workflow validates
   the SemVer tag and `main` ancestry and runs a Rust format/clippy/test verify
   job before publishing.
+- The update-channel picker labels the default channel "Stable" instead of
+  "Default", with helper text clarifying that Pre-release includes beta and
+  release-candidate builds.
 
 ### Removed
 

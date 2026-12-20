@@ -281,115 +281,123 @@ fun SettingsView(
 
         Text("Updates", modifier = Modifier.headingSemantics(), style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(4.dp))
-        Text(
-            "Choose which releases the built-in updater offers.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(8.dp))
-        val channel = settings?.updateChannel ?: UpdateChannel.STABLE
-        ExposedDropdownMenuBox(
-            expanded = channelExpanded,
-            onExpandedChange = {
-                if (!updateBusy && settings != null) channelExpanded = !channelExpanded
-            },
-        ) {
-            OutlinedTextField(
-                value = updateChannelLabel(channel),
-                onValueChange = {},
-                readOnly = true,
-                label = { Text("Update channel") },
-                trailingIcon = {
-                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = channelExpanded)
-                },
-                modifier = Modifier
-                    .menuAnchor(
-                        ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                        enabled = !updateBusy && settings != null,
-                    )
-                    .fillMaxWidth(),
+        if (updateInstaller().management == UpdateManagement.FLATPAK) {
+            Text(
+                FLATPAK_UPDATE_GUIDANCE,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            ExposedDropdownMenu(
+        } else {
+            Text(
+                "Choose which releases the built-in updater offers.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            val channel = settings?.updateChannel ?: UpdateChannel.STABLE
+            ExposedDropdownMenuBox(
                 expanded = channelExpanded,
-                onDismissRequest = { channelExpanded = false },
+                onExpandedChange = {
+                    if (!updateBusy && settings != null) channelExpanded = !channelExpanded
+                },
             ) {
-                for (option in listOf(UpdateChannel.STABLE, UpdateChannel.PRERELEASE)) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                updateChannelLabel(option),
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                        },
-                        onClick = {
-                            channelExpanded = false
-                            if (option != channel) {
-                                onErrorCleared()
-                                scope.launch {
-                                    try {
-                                        withContext(Dispatchers.IO) {
-                                            logger.setUpdateChannel(option)
+                OutlinedTextField(
+                    value = updateChannelLabel(channel),
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Update channel") },
+                    trailingIcon = {
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = channelExpanded)
+                    },
+                    modifier = Modifier
+                        .menuAnchor(
+                            ExposedDropdownMenuAnchorType.PrimaryNotEditable,
+                            enabled = !updateBusy && settings != null,
+                        )
+                        .fillMaxWidth(),
+                )
+                ExposedDropdownMenu(
+                    expanded = channelExpanded,
+                    onDismissRequest = { channelExpanded = false },
+                ) {
+                    for (option in listOf(UpdateChannel.STABLE, UpdateChannel.PRERELEASE)) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    updateChannelLabel(option),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                            },
+                            onClick = {
+                                channelExpanded = false
+                                if (option != channel) {
+                                    onErrorCleared()
+                                    scope.launch {
+                                        try {
+                                            withContext(Dispatchers.IO) {
+                                                logger.setUpdateChannel(option)
+                                            }
+                                            onSettingsChanged()
+                                            loadSettings()
+                                        } catch (e: LoggerException) {
+                                            onError(e.userMessage("update channel change failed"))
                                         }
-                                        onSettingsChanged()
-                                        loadSettings()
-                                    } catch (e: LoggerException) {
-                                        onError(e.userMessage("update channel change failed"))
                                     }
                                 }
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                 }
             }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "Default follows stable releases. Pre-release also includes beta and " +
-                "release-candidate builds.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(8.dp))
-        Button(
-            onClick = {
-                onErrorCleared()
-                updateBusy = true
-                updateStatus = null
-                val selectedChannel = settings?.updateChannel ?: UpdateChannel.STABLE
-                scope.launch {
-                    val result = withContext(Dispatchers.IO) {
-                        runCatching { updateInstaller().checkForUpdate(selectedChannel) }
-                            .getOrElse {
-                                UpdateAvailability.Unavailable(
-                                    it.userMessage("Update check failed"),
-                                )
-                            }
-                    }
-                    updateBusy = false
-                    when (result) {
-                        is UpdateAvailability.Available -> onUpdateAvailable(result.update)
-                        is UpdateAvailability.UpToDate ->
-                            updateStatus = "FilmLogger is up to date (v${result.version})."
-                        is UpdateAvailability.Unavailable ->
-                            updateStatus = result.message
-                    }
-                }
-            },
-            enabled = !updateBusy,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                if (updateBusy) "Checking…" else "Check for Updates",
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
-        updateStatus?.let {
             Spacer(Modifier.height(6.dp))
             Text(
-                it,
+                "Default follows stable releases. Pre-release also includes beta and " +
+                    "release-candidate builds.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = {
+                    onErrorCleared()
+                    updateBusy = true
+                    updateStatus = null
+                    val selectedChannel = settings?.updateChannel ?: UpdateChannel.STABLE
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching { updateInstaller().checkForUpdate(selectedChannel) }
+                                .getOrElse {
+                                    UpdateAvailability.Unavailable(
+                                        it.userMessage("Update check failed"),
+                                    )
+                                }
+                        }
+                        updateBusy = false
+                        when (result) {
+                            is UpdateAvailability.Available -> onUpdateAvailable(result.update)
+                            is UpdateAvailability.UpToDate ->
+                                updateStatus = "FilmLogger is up to date (v${result.version})."
+                            is UpdateAvailability.Unavailable ->
+                                updateStatus = result.message
+                        }
+                    }
+                },
+                enabled = !updateBusy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    if (updateBusy) "Checking…" else "Check for Updates",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+            updateStatus?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
 
         Spacer(Modifier.height(24.dp))

@@ -1,0 +1,7 @@
+[Flatpak Repo]
+Title=FilmLogger
+Url=@REPO_URL@
+Homepage=https://github.com/jakelandau/filmlogger-rs
+Comment=FilmLogger desktop releases for Linux
+Description=FilmLogger desktop releases for Linux on x86_64 and aarch64. Installed from the FilmLogger GitHub Pages repository; updates are delivered by Flatpak.
+GPGKey=@GPG_KEY@

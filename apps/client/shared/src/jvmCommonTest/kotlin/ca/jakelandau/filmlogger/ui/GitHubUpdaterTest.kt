@@ -13,10 +13,8 @@ class GitHubUpdaterTest {
     private val assets = listOf(
         "filmlogger-v0.2.0-windows-x64.exe",
         "filmlogger-v0.2.0-windows-arm64.exe",
-        "filmlogger-v0.2.0-linux-x64.deb",
-        "filmlogger-v0.2.0-linux-arm64.deb",
-        "filmlogger-v0.2.0-linux-x64.rpm",
-        "filmlogger-v0.2.0-linux-arm64.rpm",
+        "filmlogger-v0.2.0-linux-x86_64.flatpak",
+        "filmlogger-v0.2.0-linux-aarch64.flatpak",
         "filmlogger-v0.2.0-android.apk",
         "SHA256SUMS",
         "SHA256SUMS.sig",
@@ -39,18 +37,13 @@ class GitHubUpdaterTest {
     }
 
     @Test
-    fun selectsTheDebForArm64() {
-        assertEquals(
-            "filmlogger-v0.2.0-linux-arm64.deb",
-            GitHubUpdater.selectAsset(assets, UpdateArtifactKind.LINUX_DEB, "arm64"),
-        )
-    }
-
-    @Test
-    fun selectsTheRpmForX64() {
-        assertEquals(
-            "filmlogger-v0.2.0-linux-x64.rpm",
-            GitHubUpdater.selectAsset(assets, UpdateArtifactKind.LINUX_RPM, "x64"),
+    fun neverSelectsAFlatpakBundleForAWindowsUpdate() {
+        assertNull(
+            GitHubUpdater.selectAsset(
+                listOf("filmlogger-v0.2.0-linux-x86_64.flatpak"),
+                UpdateArtifactKind.WINDOWS_INSTALLER,
+                "x64",
+            ),
         )
     }
 

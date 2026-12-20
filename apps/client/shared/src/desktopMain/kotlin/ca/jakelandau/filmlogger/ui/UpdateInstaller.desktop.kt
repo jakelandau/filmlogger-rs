@@ -11,8 +11,16 @@ actual fun updateInstaller(): UpdateInstaller = DesktopUpdateInstaller
 private data class InstallOutcome(val message: String, val replacesClient: Boolean = false)
 
 private object DesktopUpdateInstaller : UpdateInstaller {
+    override val management: UpdateManagement = updateManagementFor(
+        osName = System.getProperty("os.name").orEmpty(),
+        isFlatpak = File("/.flatpak-info").isFile,
+    )
+
     override suspend fun checkForUpdate(channel: UpdateChannel): UpdateAvailability =
         withContext(Dispatchers.IO) {
+            if (management == UpdateManagement.FLATPAK) {
+                return@withContext UpdateAvailability.Unavailable(FLATPAK_UPDATE_GUIDANCE)
+            }
             val kind = updateKind()
                 ?: return@withContext UpdateAvailability.Unavailable(
                     "Updates are not available for this platform.",
@@ -26,6 +34,7 @@ private object DesktopUpdateInstaller : UpdateInstaller {
 
     override suspend fun installUpdate(update: AvailableUpdate): String =
         withContext(Dispatchers.IO) {
+            check(management != UpdateManagement.FLATPAK) { FLATPAK_UPDATE_GUIDANCE }
             val artifact = GitHubUpdater.download(update)
             val outcome = install(update.kind, artifact)
             if (outcome.replacesClient) {
@@ -39,17 +48,21 @@ private object DesktopUpdateInstaller : UpdateInstaller {
     private fun install(kind: UpdateArtifactKind, artifact: File): InstallOutcome = when (kind) {
         UpdateArtifactKind.WINDOWS_INSTALLER -> installWindowsInstaller(artifact)
 
-        UpdateArtifactKind.LINUX_DEB, UpdateArtifactKind.LINUX_RPM -> {
-            ProcessBuilder("xdg-open", artifact.absolutePath).start()
-            InstallOutcome(
-                "Opening the package installer. Restart FilmLogger after it finishes. " +
-                    "If nothing happens, install ${artifact.name} with your package manager.",
-            )
-        }
-
         UpdateArtifactKind.ANDROID_APK ->
             error("Android artifacts cannot be installed on desktop")
     }
+}
+
+/**
+ * Decide whether the desktop app updates itself or defers to Flatpak.
+ *
+ * Only Linux can be a Flatpak client. The sandbox marker is a file rather than
+ * an environment variable so flatpak-spawn or a manually exported FLATPAK_ID
+ * cannot make a host installation disable its updater.
+ */
+internal fun updateManagementFor(osName: String, isFlatpak: Boolean): UpdateManagement = when {
+    osName.startsWith("Linux", ignoreCase = true) && isFlatpak -> UpdateManagement.FLATPAK
+    else -> UpdateManagement.BUILT_IN
 }
 
 /**
@@ -151,34 +164,5 @@ private fun archToken(): String {
     return if (arch.contains("aarch64") || arch.contains("arm64")) "arm64" else "x64"
 }
 
-private fun updateKind(): UpdateArtifactKind? {
-    val os = System.getProperty("os.name").lowercase()
-    return when {
-        os.startsWith("windows") -> UpdateArtifactKind.WINDOWS_INSTALLER
-        os.startsWith("linux") -> linuxPackageKind()
-        else -> null
-    }
-}
-
-/** Pick the native package family from `/etc/os-release`, defaulting to DEB. */
-private fun linuxPackageKind(): UpdateArtifactKind {
-    val fields = runCatching {
-        File("/etc/os-release").readLines()
-            .mapNotNull { line ->
-                val separator = line.indexOf('=')
-                if (separator <= 0) {
-                    null
-                } else {
-                    line.substring(0, separator) to
-                        line.substring(separator + 1).trim('"')
-                }
-            }
-            .toMap()
-    }.getOrDefault(emptyMap())
-    val family = (fields["ID"].orEmpty() + " " + fields["ID_LIKE"].orEmpty()).lowercase()
-    return when {
-        listOf("fedora", "rhel", "centos", "rocky", "alma", "suse", "amzn")
-            .any { family.contains(it) } -> UpdateArtifactKind.LINUX_RPM
-        else -> UpdateArtifactKind.LINUX_DEB
-    }
-}
+private fun updateKind(): UpdateArtifactKind? =
+    if (isWindows()) UpdateArtifactKind.WINDOWS_INSTALLER else null

@@ -1,4 +1,3 @@
-import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -28,7 +27,6 @@ dependencies {
 
 val repoRoot = rootProject.projectDir.parentFile.parentFile
 val isWindows = System.getProperty("os.name").startsWith("Windows")
-val isLinux = System.getProperty("os.name").startsWith("Linux")
 val releaseCdylib = repoRoot.resolve(
     if (isWindows) "target/release/filmlogger_rs_ffi.dll" else "target/release/libfilmlogger_rs_ffi.so",
 )
@@ -72,9 +70,7 @@ tasks.matching { it.name == "createDistributableImpl" }.configureEach {
     inputs.file(releaseCdylib)
     doFirst { delete(appImageDir) }
 }
-tasks.matching {
-    it.name in setOf("packageWindowsInstaller", "packageDeb", "packageRpm")
-}.configureEach {
+tasks.matching { it.name == "packageWindowsInstaller" }.configureEach {
     inputs.file(releaseCdylib)
 }
 
@@ -148,9 +144,6 @@ compose.desktop {
         mainClass = "ca.jakelandau.filmlogger.desktop.MainKt"
 
         nativeDistributions {
-            if (isLinux) {
-                targetFormats(TargetFormat.Deb, TargetFormat.Rpm)
-            }
             packageName = "FilmLogger"
             packageVersion = distPackageVersion
             description = "FilmLogger desktop client"
@@ -166,12 +159,9 @@ compose.desktop {
             }
 
             linux {
-                packageName = "filmlogger"
-                debMaintainer = "jakelandau"
-                menuGroup = "AudioVideo"
-                appCategory = "AudioVideo"
-                shortcut = true
-                // A white plate keeps the black reel visible on dark panels.
+                // The Flatpak manifest installs the desktop file and icon from
+                // packaging/flatpak; this keeps the jpackage app image icon in
+                // step for local app-image builds.
                 iconFile.set(project.file("src/main/resources/icons/filmlogger-linux.png"))
             }
 

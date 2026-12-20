@@ -109,11 +109,34 @@ Compose client:
   manifest is
   `shared/src/jvmCommonMain/resources/assets/cert-icons/ATTRIBUTION.md`.
 - `androidApp` — `MainActivity`, manifest, launcher resources, signing config.
-- `desktopApp` — JVM entry point, jpackage app-image/DEB/RPM config,
+- `desktopApp` — JVM entry point, jpackage app-image config,
   `installer/filmlogger.iss` (Inno Setup Windows installer for x64 and ARM64),
   `icons/filmlogger.ico`, and the Linux/window icon PNGs under
   `src/main/resources/icons/`; `Main.kt` also writes the desktop rendering
   diagnostics and applies the optional Skiko renderer override.
+- `packaging/flatpak/` — Flatpak manifest (`ca.jakelandau.filmlogger.yml`),
+  desktop entry, AppStream metainfo template, launcher, and `.flatpakref` /
+  `.flatpakrepo` templates. `scripts/flatpak/` builds signed bundles, merges
+  architecture commits into the Pages repository snapshot, verifies the public
+  repository, and runs the local install/update smoke test.
+
+Linux desktop distribution is Flatpak only. The app id is
+`ca.jakelandau.filmlogger`; `stable` and `beta` are Flatpak branches of the
+same signed OSTree repository at
+`https://jakelandau.github.io/filmlogger-rs/flatpak/repo/`. GitHub Releases
+carry per-tag offline `.flatpak` bundles, descriptors, checksums, and the
+signature; automatic updates come from the repository published to the
+`flatpak-pages` branch and served by GitHub Pages. Pages keeps only the current
+branch tips (force-pushed orphan snapshots), so the site stays under the Pages
+size budget; release assets archive the bundles. Flatpak bundles use a
+dedicated OpenPGP key, separate from the Ed25519 update-signing key: the public
+half is `packaging/flatpak/filmlogger.gpg`, and the private half is the
+`FLATPAK_GPG_PRIVATE_KEY` Actions secret plus the maintainer's offline copy.
+Never reuse, regenerate, or rotate that key casually: installed remotes trust
+it. Normal Flatpak installs use `filmlogger-stable.flatpakref` or
+`filmlogger-beta.flatpakref`; installing a `.flatpak` bundle does not configure
+updates. The repository URL is part of the installed remote and must remain
+stable or be redirected if Pages moves to a custom domain.
 
 Swift foundations (`apps/swift-client`):
 - `Sources/FilmLoggerKit/FilmLoggerClient.swift` — serial-queue wrapper around
@@ -359,7 +382,9 @@ it is not a second app-facing API.
 | Client desktop run | `bash ./gradlew :desktopApp:run` | `apps/client` |
 | Client Windows app-image | `bash ./gradlew :desktopApp:createDistributable -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"` | `apps/client` |
 | Client Windows installer | `bash ./gradlew :desktopApp:packageWindowsInstaller -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"` | `apps/client` |
-| Client Linux packages | `bash ./gradlew :desktopApp:packageDeb :desktopApp:packageRpm -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"` | `apps/client`, on Linux |
+| Client Linux app image | `bash ./gradlew :desktopApp:createDistributable -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"` | `apps/client`, on Linux |
+| Linux Flatpak bundle | `scripts/flatpak/build.sh --version 0.1.0 --date YYYY-MM-DD --arch x86_64 --branch beta --app-image apps/client/desktopApp/build/compose/binaries/main/app/FilmLogger --work build/flatpak --repo flatpak-out/repo --bundle flatpak-out/filmlogger-linux-x86_64.flatpak` | repo root, Linux with signing env |
+| Flatpak install/update smoke | `scripts/flatpak/smoke-test.sh --repo flatpak-out/repo --bundle flatpak-out/filmlogger-linux-x86_64.flatpak --version 0.1.0 --work build/flatpak-smoke` | repo root, disposable user |
 | Android debug APK | `bash ./gradlew :androidApp:assembleDebug -PtmdbApiKey="$TMDB_API_KEY" -PcargoBin="$(command -v cargo)" -PndkRoot="$ANDROID_NDK_HOME"` | `apps/client` |
 | Android lint/release check | `bash ./gradlew :androidApp:lintDebug :androidApp:lintRelease :androidApp:compileReleaseKotlin -PtmdbApiKey="$TMDB_API_KEY" -PcargoBin="$(command -v cargo)" -PndkRoot="$ANDROID_NDK_HOME"` | `apps/client` |
 | Android release APK | `bash ./gradlew :androidApp:assembleRelease -PrequireReleaseSigning=true -PappVersion=0.1.0 -PappVersionCode=1 -PtmdbApiKey="$TMDB_API_KEY" -PcargoBin="$(command -v cargo)" -PndkRoot="$ANDROID_NDK_HOME"` | `apps/client` |
@@ -426,6 +451,19 @@ Notes:
 - Desktop packaging uses the release host cdylib and includes
   `jdk.accessibility` for Windows screen readers. The packaged app loads the
   cdylib from `app/resources/native`; dev runs use `target/debug` via Gradle.
+  The Flatpak manifest consumes the same jpackage app image (including its
+  bundled JDK runtime and cdylib), targets
+  `org.freedesktop.Platform//25.08`/`org.freedesktop.Sdk//25.08`, and installs
+  the launcher, desktop entry, metainfo, and icon under `/app`. Its sandbox has
+  network, X11, IPC, DRI, and only the XDG Documents/Downloads directories plus
+  created `~/Documents` and `~/Downloads` fallbacks for the non-portal Swing
+  file chooser (so it works with localized XDG names and without xdg-user-dirs
+  configured). The desktop entry sets `StartupWMClass` to the jpackage launcher's
+  WM class so desktop docks and taskbars associate the window with the
+  `ca.jakelandau.filmlogger` icon. The database is app-local under
+  `~/.var/app/ca.jakelandau.filmlogger/`; it does not share the old DEB/RPM
+  `~/.config/ca.jakelandau.filmlogger/watch_log.db` path, so migration is via
+  the old app's Export database and the Flatpak's Import database actions.
 - Desktop packaging needs a full JDK 25 with `jpackage` and, on Windows, Inno
   Setup (`ISCC.exe`, detected from PATH/`Program Files` or pass `-Piscc=...`).
   The Android Studio JBR does not include `jpackage`. Use a full JDK 25 as
@@ -439,20 +477,25 @@ Notes:
 - CI (`.github/workflows/ci.yml`) runs Rust tests on Windows x64, Linux x64,
   and macOS; a Rust 1.89 MSRV check; `cargo audit` with `.cargo/audit.toml`;
   clippy/fmt/live smoke once on Linux; Compose client tests and Windows
-  installers on Windows x64 and Windows ARM64, with app-image packaging plus
-  Linux DEB/RPM packaging and tests on Linux x64 and app-image packaging on
-  Linux ARM64; Android `lintDebug`/`lintRelease`, debug and unsigned release
-  assembly on JDK 25; and an uploaded `dependency-reports` artifact from
-  `scripts/generate-dependency-reports.sh`.
+  installers on Windows x64 and Windows ARM64, with Linux app-image packaging
+  and tests on x64 and app-image packaging on ARM64; a Flatpak job on both
+  architectures that builds a signed test Flatpak with a throwaway key and, on
+  x64, runs the descriptor install, launch, pruned update, and database
+  persistence smoke test; Android `lintDebug`/`lintRelease`, debug and unsigned
+  release assembly on JDK 25; and an uploaded `dependency-reports` artifact
+  from `scripts/generate-dependency-reports.sh`.
   The macOS row is the Apple compatibility gate: besides host tests it runs
   `cargo check` for `aarch64-apple-ios` and `aarch64-apple-ios-sim` and the
   Swift package smoke test, because macOS/iOS/iPadOS are future Swift-client
-  targets even though no client ships yet. The Linux client rows use
-  `ubuntu-22.04` so the package runtime keeps the glibc 2.35 floor. Release CI
-  first validates the tag (SemVer shape and reachability from `main`) and runs
-  a `verify` job (`cargo fmt --check`, clippy, workspace tests) before building
-  Windows x64/ARM64 installers, DEB, RPM, and the signed APK, then signs
-  `SHA256SUMS` with Ed25519. `gradle-wrapper.properties` pins the Gradle
+  targets even though no client ships yet. Flatpak jobs use Ubuntu 24.04 and
+  the Freedesktop 25.08 runtime/SDK, so the runtime supplies the glibc and
+  desktop libraries independently of the host distribution. Release CI first
+  validates the tag (SemVer shape and reachability from `main`) and runs a
+  `verify` job (`cargo fmt --check`, clippy, workspace tests) before building
+  Windows x64/ARM64 installers, signed Flatpak bundles and repository commits,
+  and the signed APK. The release job merges the Flatpak builds into the signed
+  Pages snapshot, verifies the public repository, then signs `SHA256SUMS` with
+  Ed25519 before publishing the release. `gradle-wrapper.properties` pins the Gradle
   distribution SHA-256; keep it in step with any wrapper upgrade. Bouncy Castle
   is a desktop dependency (Ed25519 update verification); do not add it back to
   `jvmCommonMain` or the Android APK.
@@ -509,12 +552,19 @@ existing prerelease — stable cuts are human-only. Tags matching `v*` trigger
 `.github/workflows/release.yml`. The prepare job validates the SemVer tag and
 requires the tagged commit to be reachable from `main`; a verify job runs Rust
 format, clippy, and workspace tests before the package jobs start. It builds
-the Windows x64/ARM64 Inno Setup installers, Linux x64/ARM64 DEB and RPM, and
-the signed Android APK (passing `-PrequireReleaseSigning=true`), then publishes
-`SHA256SUMS` and `SHA256SUMS.sig`. Versions come from the tag (Windows
-installers keep the tag version in `AppVersion` while `VersionInfoVersion` uses
-the numeric base, Linux rewrites `-` to `~`); Android uses the Actions run
-number as `versionCode`.
+the Windows x64/ARM64 Inno Setup installers, signed Linux x64/aarch64 Flatpak
+bundles and repository commits, and the signed Android APK (passing
+`-PrequireReleaseSigning=true`). The release job merges the Flatpak commits
+into a force-pushed orphan `flatpak-pages` snapshot, verifies the public Pages
+repository, stages descriptors with the bundles, then publishes `SHA256SUMS`
+and `SHA256SUMS.sig`. Versions come from the tag (Windows installers keep the
+tag version in `AppVersion` while `VersionInfoVersion` uses the numeric base;
+Flatpak keeps the full tag version in its metainfo/build branch metadata);
+Android uses the Actions run number as `versionCode`. A prerelease tag updates
+only Flatpak's `beta` branch; a stable tag updates `stable` and advances `beta`
+to the same content. GitHub Pages must be configured to deploy from the
+`flatpak-pages` branch, and the Flatpak signing key secret must match the
+checked-in public key, before the first release.
 
 Updaters: the client reads the GitHub latest-release API from `GitHubUpdater.kt`
 (`REPO = "jakelandau/filmlogger-rs"`). `UpdateInstaller.checkForUpdate` only
@@ -530,8 +580,12 @@ installer: Windows launches one elevated helper that waits for the client to
 exit, runs the new Inno Setup installer silently (`/VERYSILENT
 /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /LOG=<update.log>`), then finds
 the installed executable through the uninstall registry (`InstallLocation`)
-and relaunches it through `explorer.exe` at the user's normal integrity level;
-Linux hands the DEB/RPM to `xdg-open`. Android opens the release APK URL in the
+and relaunches it through `explorer.exe` at the user's normal integrity level.
+Flatpak installs are managed by Flatpak: `updateInstaller().management` is
+`FLATPAK` when `/.flatpak-info` exists on Linux, the startup check is skipped,
+Settings shows Flatpak update guidance instead of the channel picker/button,
+and neither `checkForUpdate` nor `installUpdate` downloads from GitHub.
+Android opens the release APK URL in the
 browser and the user installs it there; the app must not declare
 `REQUEST_INSTALL_PACKAGES` or invoke the package installer itself, because
 Play Protect treats sideloaded self-installing APKs as likely harmful.

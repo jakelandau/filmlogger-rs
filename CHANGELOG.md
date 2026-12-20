@@ -19,9 +19,12 @@ example `## [0.1.0] - 2026-11-15`.
   tablets and desktop windows.
 - Signed client updates: the release publishes `SHA256SUMS` and an Ed25519
   `SHA256SUMS.sig`; the client verifies both before installing a Windows
-  installer, Linux DEB/RPM, or Android APK.
-- Linux x64/ARM64 `.deb` and `.rpm` packages and Windows x64/ARM64 Inno Setup
-  installer release pipelines.
+  installer or Android APK.
+- Linux x64/ARM64 Flatpak bundles signed by a dedicated OpenPGP key, with a
+  signed Flatpak repository on GitHub Pages for stable and beta updates, plus
+  Windows x64/ARM64 Inno Setup installer release pipelines.
+- Flatpak-aware update settings: a sandboxed Flatpak skips the GitHub update
+  check and directs users to Flatpak/software-center updates.
 - SQLite schema v3 with a `films` table for metadata, favorites, and user state,
   plus migrations from the original single-table watch log.
 - Film library and per-film pages on desktop and Android, including viewing
@@ -52,13 +55,13 @@ example `## [0.1.0] - 2026-11-15`.
   and Linux x64/ARM64 (with Rust tests also on macOS), plus tagged-release
   builds for Windows x64/ARM64 and Linux x64/ARM64 and a signed Android release
   APK.
-- Linux DEB and RPM packages are built on Ubuntu 22.04 (glibc 2.35), so they run
-  on the oldest supported LTS and newer distributions rather than requiring a
-  recent glibc.
+- Linux Flatpak builds target the Freedesktop 25.08 runtime on x86_64 and
+  aarch64, so distribution glibc and desktop-library versions no longer set
+  the compatibility floor.
 - Automatic update checks on launch, plus manual “Check for Updates” buttons
-  on desktop and Android. Releases publish an Ed25519-signed `SHA256SUMS`
-  manifest; the client verifies the signature and artifact hash before
-  installing the Windows installer, DEB/RPM, or APK.
+  on Windows and Android (Flatpak installs update through Flatpak). Releases
+  publish an Ed25519-signed `SHA256SUMS` manifest; the client verifies the
+  signature and artifact hash before installing the Windows installer or APK.
 - An update-channel setting: Default follows stable releases, while Pre-release
   also includes prereleases and uses semantic-version precedence to upgrade a
   beta to the stable release later.
@@ -124,12 +127,13 @@ example `## [0.1.0] - 2026-11-15`.
 - Android and desktop now render the same shared Compose UI and use the same
   shared Kotlin logic; only native chrome, widgets, and platform seams differ.
 - Desktop packaging moved from Tauri to jpackage app-image packaging plus Inno
-  Setup Windows installers, DEB, and RPM, and no longer depends on a webview or
-  system WebKit.
+  Setup Windows installers and Flatpak for Linux, and no longer depends on a
+  webview or system WebKit.
 - Update checks use the GitHub latest-release API with a signed SHA-256
   manifest; Android opens the release APK download in the browser for the
   system installer, Windows runs the Inno Setup installer silently and exits,
-  and Linux hands a verified package to `xdg-open`.
+  and Linux Flatpak builds update through the signed GitHub Pages Flatpak
+  remote.
 - The project is now licensed under **AGPL-3.0-or-later** instead of
   LGPL-3.0-or-later, so hosting a modified copy as a network service requires
   offering its source to that service's users. Every shipped dependency is
@@ -196,7 +200,7 @@ example `## [0.1.0] - 2026-11-15`.
 - Film pages show the cast as a horizontally scrolling row of portrait cards
   with the actor's name and character below each photo.
 - Release tags with a prerelease suffix now publish as GitHub prereleases, with
-  desktop package versions normalized for installer, DEB, and RPM validation.
+  Windows installer numeric versions normalized separately from the tag.
 - The Films tab puts its search field and Search TMDB button on one row at
   600 dp and wider, with Favorites below the section chips, and wide-screen
   navigation rail items are vertically centred.
@@ -248,10 +252,10 @@ example `## [0.1.0] - 2026-11-15`.
 - Android builds no longer ship Bouncy Castle in the APK; Ed25519 update
   verification is a desktop-only actual. The Gradle wrapper distribution
   checksum is pinned.
-- CI now packages Linux DEB/RPM on the release host and runs Android lint plus
-  debug/release assembly; the release workflow validates the SemVer tag and
-  `main` ancestry and runs a Rust format/clippy/test verify job before
-  publishing.
+- CI now builds and smoke-tests the Linux Flatpak on both architectures and
+  runs Android lint plus debug/release assembly; the release workflow validates
+  the SemVer tag and `main` ancestry and runs a Rust format/clippy/test verify
+  job before publishing.
 
 ### Removed
 

@@ -7,6 +7,30 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class UpdateInstallerDesktopTest {
+    @Test
+    fun flatpakSandboxDefersUpdatesToFlatpak() {
+        assertEquals(
+            UpdateManagement.FLATPAK,
+            updateManagementFor("Linux", isFlatpak = true),
+        )
+    }
+
+    @Test
+    fun hostLinuxUsesTheBuiltInUpdater() {
+        assertEquals(
+            UpdateManagement.BUILT_IN,
+            updateManagementFor("Linux", isFlatpak = false),
+        )
+    }
+
+    @Test
+    fun nonLinuxSandboxMarkerDoesNotDisableTheBuiltInUpdater() {
+        assertEquals(
+            UpdateManagement.BUILT_IN,
+            updateManagementFor("Windows 11", isFlatpak = true),
+        )
+    }
+
     private val installer = File(
         "C:\\Users\\me\\AppData\\Local\\ca.jakelandau.filmlogger\\updates\\" +
             "filmlogger-v0.1.0-beta.13-windows-x64.exe",

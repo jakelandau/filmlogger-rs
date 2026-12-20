@@ -10,6 +10,12 @@ permissions:
 env:
   TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
 
+concurrency:
+  # Serialize releases so two tags cannot force-push the same Pages snapshot
+  # or race each other's verification.
+  group: release
+  cancel-in-progress: false
+
 jobs:
   prepare:
     name: Prepare release metadata
@@ -17,8 +23,8 @@ jobs:
     outputs:
       version: ${{ steps.vars.outputs.version }}
       package_version: ${{ steps.vars.outputs.package_version }}
-      linux_version: ${{ steps.vars.outputs.linux_version }}
       prerelease: ${{ steps.vars.outputs.prerelease }}
+      flatpak_branch: ${{ steps.vars.outputs.flatpak_branch }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -43,18 +49,18 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           if [[ "$version" == *-* ]]; then
             package_version="${version%%-*}"
-            linux_version="${version/-/\~}"
             prerelease=true
+            flatpak_branch=beta
           else
             package_version="$version"
-            linux_version="$version"
             prerelease=false
+            flatpak_branch=stable
           fi
           {
             echo "version=$version"
             echo "package_version=$package_version"
-            echo "linux_version=$linux_version"
             echo "prerelease=$prerelease"
+            echo "flatpak_branch=$flatpak_branch"
           } >> "$GITHUB_OUTPUT"
 
   verify:
@@ -76,7 +82,7 @@ jobs:
           cargo test --workspace
 
   desktop:
-    name: Desktop packages (${{ matrix.label }})
+    name: Windows installer (${{ matrix.label }})
     needs: [prepare, verify]
     runs-on: ${{ matrix.os }}
     strategy:
@@ -87,22 +93,10 @@ jobs:
             label: windows-x64
             java-distribution: temurin
             java-arch: x64
-            tasks: ":desktopApp:packageWindowsInstaller"
           - os: windows-11-arm
             label: windows-arm64
             java-distribution: microsoft
             java-arch: aarch64
-            tasks: ":desktopApp:packageWindowsInstaller"
-          - os: ubuntu-22.04
-            label: linux-x64
-            java-distribution: temurin
-            java-arch: x64
-            tasks: ":desktopApp:packageDeb :desktopApp:packageRpm"
-          - os: ubuntu-22.04-arm
-            label: linux-arm64
-            java-distribution: temurin
-            java-arch: aarch64
-            tasks: ":desktopApp:packageDeb :desktopApp:packageRpm"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -118,13 +112,7 @@ jobs:
         with:
           prefix-key: v1-rust-${{ matrix.label }}
       - uses: gradle/actions/setup-gradle@v6
-      - name: Install Linux packaging tools
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y fakeroot rpm
-      - name: Build desktop packages (Windows)
-        if: runner.os == 'Windows'
+      - name: Build desktop installer
         working-directory: apps/client
         shell: pwsh
         run: |
@@ -145,45 +133,98 @@ jobs:
             "-PtmdbApiKey=$env:TMDB_API_KEY" `
             "-PcargoBin=$((Get-Command cargo).Source)" `
             "-Piscc=$iscc"
-      - name: Build desktop packages (Linux)
-        if: runner.os == 'Linux'
-        working-directory: apps/client
-        shell: bash
-        run: |
-          bash ./gradlew ${{ matrix.tasks }} \
-            -PappVersion="${GITHUB_REF_NAME#v}" \
-            -PpackageVersion="${{ needs.prepare.outputs.linux_version }}" \
-            -PtmdbApiKey="$TMDB_API_KEY" \
-            -PcargoBin="$(command -v cargo)"
-      - name: Stage desktop assets
+      - name: Stage desktop asset
         shell: bash
         run: |
           mkdir -p dist
-          case "${{ matrix.label }}" in
-            windows-x64|windows-arm64)
-              label="${{ matrix.label }}"
-              arch="${label#windows-}"
-              find apps/client/desktopApp/build/compose/binaries/main/inno \
-                -name '*.exe' -exec cp {} \
-                "dist/filmlogger-${GITHUB_REF_NAME}-windows-${arch}.exe" \;
-              ;;
-            linux-x64|linux-arm64)
-              label="${{ matrix.label }}"
-              arch="${label#linux-}"
-              find apps/client/desktopApp/build/compose/binaries/main/deb \
-                -name '*.deb' -exec cp {} \
-                "dist/filmlogger-${GITHUB_REF_NAME}-linux-${arch}.deb" \;
-              find apps/client/desktopApp/build/compose/binaries/main/rpm \
-                -name '*.rpm' -exec cp {} \
-                "dist/filmlogger-${GITHUB_REF_NAME}-linux-${arch}.rpm" \;
-              ;;
-          esac
+          arch="${{ matrix.label }}"
+          arch="${arch#windows-}"
+          find apps/client/desktopApp/build/compose/binaries/main/inno \
+            -name '*.exe' -exec cp {} \
+            "dist/filmlogger-${GITHUB_REF_NAME}-windows-${arch}.exe" \;
           ls -l dist
-      - name: Upload desktop assets
+      - name: Upload desktop asset
         uses: actions/upload-artifact@v7
         with:
           name: desktop-${{ matrix.label }}
           path: dist/*
+          if-no-files-found: error
+
+  flatpak:
+    name: Flatpak (${{ matrix.arch }})
+    needs: [prepare, verify]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: x86_64
+            java-arch: x64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+            java-arch: aarch64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          architecture: ${{ matrix.java-arch }}
+      - uses: android-actions/setup-android@v4
+      - name: Install Android platform for configuration
+        run: sdkmanager --install "platforms;android-37.1" "build-tools;37.0.0"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v1-flatpak-rust-${{ matrix.arch }}
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Install Flatpak build tools and runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder ostree appstream \
+            desktop-file-utils gnupg curl libgl1 libegl1 libfontconfig1 \
+            libfreetype6 libx11-6 libxext6 libxrender1 libxi6 libxtst6
+          flatpak remote-add --user --if-not-exists flathub \
+            https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install -y --user --noninteractive flathub \
+            org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
+      - name: Build Linux app image
+        working-directory: apps/client
+        run: |
+          bash ./gradlew :desktopApp:createDistributable \
+            -PappVersion="${{ needs.prepare.outputs.version }}" \
+            -PtmdbApiKey="$TMDB_API_KEY" \
+            -PcargoBin="$(command -v cargo)"
+      - name: Import Flatpak signing key
+        env:
+          FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+          GNUPGHOME: ${{ runner.temp }}/flatpak-gnupg
+        run: |
+          mkdir -p "$GNUPGHOME"
+          chmod 700 "$GNUPGHOME"
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
+          key_id="$(scripts/flatpak/import-key.sh)"
+          echo "FLATPAK_GPG_KEY_ID=$key_id" >> "$GITHUB_ENV"
+      - name: Build signed Flatpak repository and bundle
+        run: |
+          mkdir -p flatpak-out
+          version="${{ needs.prepare.outputs.version }}"
+          scripts/flatpak/build.sh \
+            --version "$version" \
+            --date "$(git log -1 --format=%cs)" \
+            --arch "${{ matrix.arch }}" \
+            --branch "${{ needs.prepare.outputs.flatpak_branch }}" \
+            --app-image apps/client/desktopApp/build/compose/binaries/main/app/FilmLogger \
+            --work build/flatpak \
+            --repo flatpak-out/repo \
+            --bundle "flatpak-out/filmlogger-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}.flatpak"
+          ls -lh flatpak-out/*.flatpak
+      - name: Upload Flatpak build
+        uses: actions/upload-artifact@v7
+        with:
+          name: flatpak-${{ matrix.arch }}
+          path: flatpak-out/
           if-no-files-found: error
 
   android:
@@ -247,16 +288,87 @@ jobs:
 
   release:
     name: Publish signed release
-    needs: [prepare, verify, desktop, android]
-    runs-on: ubuntu-22.04
+    needs: [prepare, verify, desktop, flatpak, android]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          path: dist
-          merge-multiple: true
-      - name: List assets
-        run: ls -l dist
+          path: incoming
+      - name: Stage release assets
+        run: |
+          mkdir -p dist
+          find incoming -mindepth 2 -maxdepth 2 -type f -name 'filmlogger-*' \
+            -exec cp {} dist/ \;
+          ls -l dist
+      - name: Install Flatpak repository tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak ostree gnupg curl
+      - name: Import Flatpak signing key
+        env:
+          FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+          GNUPGHOME: ${{ runner.temp }}/flatpak-gnupg
+        run: |
+          mkdir -p "$GNUPGHOME"
+          chmod 700 "$GNUPGHOME"
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
+          key_id="$(scripts/flatpak/import-key.sh)"
+          echo "FLATPAK_GPG_KEY_ID=$key_id" >> "$GITHUB_ENV"
+      - name: Prepare Pages snapshot worktree
+        run: |
+          set +e
+          git ls-remote --exit-code --heads origin flatpak-pages >/dev/null
+          lookup_status=$?
+          set -e
+          case "$lookup_status" in
+            0)
+              git fetch origin flatpak-pages
+              pages_ref=FETCH_HEAD
+              ;;
+            2)
+              # No Pages branch yet; initialize it from an orphan worktree.
+              pages_ref=HEAD
+              ;;
+            *)
+              echo "::error::Could not check for the flatpak-pages branch (status $lookup_status)."
+              exit "$lookup_status"
+              ;;
+          esac
+          git worktree add --detach "$RUNNER_TEMP/pages" "$pages_ref"
+          cd "$RUNNER_TEMP/pages"
+          git checkout --orphan "snapshot-${GITHUB_RUN_ID}"
+          git rm -rf --cached --quiet .
+          git clean -fdx --quiet
+      - name: Publish Flatpak repository snapshot
+        run: |
+          scripts/flatpak/publish-repo.sh \
+            --site "$RUNNER_TEMP/pages" \
+            --release-assets "$GITHUB_WORKSPACE/dist" \
+            --version "${{ needs.prepare.outputs.version }}" \
+            --source-branch "${{ needs.prepare.outputs.flatpak_branch }}" \
+            --prerelease "${{ needs.prepare.outputs.prerelease }}" \
+            --repo "x86_64=$GITHUB_WORKSPACE/incoming/flatpak-x86_64/repo" \
+            --repo "aarch64=$GITHUB_WORKSPACE/incoming/flatpak-aarch64/repo"
+      - name: Push Pages snapshot
+        run: |
+          cd "$RUNNER_TEMP/pages"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Flatpak ${{ github.ref_name }}"
+          git push --force origin "HEAD:flatpak-pages"
+      - name: Verify the public Flatpak repository
+        run: |
+          args=(
+            --site "$RUNNER_TEMP/pages"
+            --version "${{ needs.prepare.outputs.version }}"
+            --branch beta
+          )
+          if [[ "${{ needs.prepare.outputs.prerelease }}" != "true" ]]; then
+            args+=(--branch stable)
+          fi
+          scripts/flatpak/verify-public-repo.sh "${args[@]}"
       - name: Decode update signing key
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
@@ -298,13 +410,23 @@ jobs:
             FilmLogger ${{ github.ref_name }}. See the asset list for platform downloads.
 
             Included assets: Windows x64/ARM64 Inno Setup installers, Linux x64/ARM64
-            DEB and RPM packages, the signed Android arm64 APK, `SHA256SUMS`, and
-            `SHA256SUMS.sig`.
+            Flatpak bundles, the signed Android arm64 APK, Flatpak install descriptors,
+            `SHA256SUMS`, and `SHA256SUMS.sig`.
 
             Notes:
-            - Windows installers and Linux packages are not code-signed by an OS
-              publisher certificate; desktop updates verify the signed checksum
-              manifest and artifact hash before installation.
+            - Linux Flatpak installs update from the signed FilmLogger Flatpak repository
+              hosted on GitHub Pages. For automatic updates, install from the descriptor
+              instead of an offline bundle:
+              `${{ needs.prepare.outputs.prerelease == 'true' && 'flatpak install --from https://jakelandau.github.io/filmlogger-rs/flatpak/filmlogger-beta.flatpakref' || 'flatpak install --from https://jakelandau.github.io/filmlogger-rs/flatpak/filmlogger-stable.flatpakref' }}`
+              The Flatpak app cannot self-update; use your software center or
+              `flatpak update ca.jakelandau.filmlogger`.
+            - Linux DEB and RPM packages are no longer produced. Users moving from an
+              older Linux package must export their database in the old app, install the
+              Flatpak, and import the database there.
+            - Windows installers and Flatpak bundles are not code-signed by an OS
+              publisher certificate; Windows desktop updates verify the signed checksum
+              manifest and artifact hash before installation. Flatpak verifies the signed
+              repository with its own OpenPGP key.
             - Android updates open the release APK in the browser; Android verifies
               the APK signing certificate. Database backup/restore uses the app's
               Export database / Import database actions.

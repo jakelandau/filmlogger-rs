@@ -30,7 +30,7 @@ Want to build from source yourself? Here's what you need.
     cargo install cargo-ndk --locked
     ```
 - **Windows installer** — Inno Setup 6.7 or newer (7 works too), with `ISCC.exe` on `PATH` or install location, or pass `-Piscc=/path/to/ISCC.exe`.
-- **Linux Flatpak** — `flatpak`, `flatpak-builder`, `appstreamcli`, `desktop-file-validate`, and GnuPG, plus the `org.freedesktop.Platform//25.08` runtime and `org.freedesktop.Sdk//25.08` SDK from Flathub. Packaging is done on Linux x86_64 or aarch64 from the jpackage app image.
+- **Linux Flatpak** — `flatpak`, `flatpak-builder`, `ostree`, `appstreamcli`, `desktop-file-validate`, and GnuPG, plus the `org.freedesktop.Platform//25.08` runtime and `org.freedesktop.Sdk//25.08` SDK from Flathub. The Xvfb smoke test also needs `xvfb-run` (Xvfb and xauth). Packaging runs natively on Linux x86_64 or aarch64 from the jpackage app image. Linux releases are Flatpak only; DEB and RPM packages are no longer produced.
 - **Swift foundations (optional)** — macOS with Xcode/Swift 5.9 or newer.
 
 The TMDB key is compiled into the app, not read at runtime. Set `TMDB_API_KEY` in your shell before building, or pass it to Gradle as `-PtmdbApiKey=...` (Gradle daemons do not inherit your shell environment). Either an API key or a Read Access Token works. Without a key the app builds, but fails to open with a missing TMDB API key message.
@@ -79,19 +79,64 @@ bash ./gradlew :androidApp:assembleDebug \
 adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
 ```
 
-Build a local desktop package:
+Build a local Windows installer from `apps/client`:
 
 ```sh
-# Windows installer
 bash ./gradlew :desktopApp:packageWindowsInstaller \
-  -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"
-
-# Linux Flatpak: first build the app image, then wrap it with flatpak-builder
-bash ./gradlew :desktopApp:createDistributable \
   -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"
 ```
 
-From the repository root, sign and package the app image into a `.flatpak` bundle with `scripts/flatpak/build.sh`; see [docs/RELEASING.md](docs/RELEASING.md) for the signing environment and repository publication flow. Linux packages are installed and updated through Flatpak.
+#### Linux Flatpak
+
+Linux builds are Flatpak only; DEB and RPM packages are no longer produced.
+
+Install the Freedesktop runtime and SDK once:
+
+```sh
+flatpak remote-add --user --if-not-exists flathub \
+  https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user -y flathub \
+  org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
+```
+
+From `apps/client`, build the jpackage app image, then return to the repository root:
+
+```sh
+bash ./gradlew :desktopApp:createDistributable \
+  -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY" \
+  -PcargoBin="$(command -v cargo)"
+cd ../..
+```
+
+`scripts/flatpak/build.sh` signs the Flatpak commit and bundle. For a local test build, create a throwaway OpenPGP key; use the real release key only for actual releases:
+
+```sh
+export GNUPGHOME="$PWD/build/flatpak/test-gnupg"
+mkdir -p "$GNUPGHOME"
+chmod 700 "$GNUPGHOME"
+gpg --batch --passphrase '' --quick-generate-key \
+  "FilmLogger local test <test@example.invalid>" ed25519 sign 1y
+export FLATPAK_GPG_KEY_ID="$(gpg --batch --with-colons --list-secret-keys |
+  awk -F: '$1 == "fpr" { print $10; exit }')"
+export FLATPAK_PUBLIC_KEY="$PWD/build/flatpak/test-public.gpg"
+gpg --batch --export "$FLATPAK_GPG_KEY_ID" > "$FLATPAK_PUBLIC_KEY"
+
+FLATPAK_ARCH="$(flatpak --default-arch)"
+scripts/flatpak/build.sh \
+  --version 0.1.0 --date "$(date -u +%F)" \
+  --arch "$FLATPAK_ARCH" --branch beta \
+  --app-image apps/client/desktopApp/build/compose/binaries/main/app/FilmLogger \
+  --work build/flatpak/work \
+  --repo build/flatpak/repo \
+  --bundle "build/flatpak/filmlogger-0.1.0-linux-${FLATPAK_ARCH}.flatpak"
+```
+
+The Flatpak manifest wraps the existing jpackage app image, including its bundled JDK runtime, and installs the launcher, desktop entry, AppStream metadata, and icon. `build.sh` validates the desktop entry and metadata, signs an OSTree commit, and writes:
+
+- `build/flatpak/repo` — the signed OSTree repository for the `beta` branch
+- `build/flatpak/filmlogger-0.1.0-linux-${FLATPAK_ARCH}.flatpak` — the signed single-file bundle
+
+For local install/update testing, repository publication, the Xvfb smoke test, and release signing details, see [docs/RELEASING.md](docs/RELEASING.md). End users install and update Linux releases from the signed descriptors at `https://jakelandau.github.io/filmlogger-rs/flatpak/`.
 
 Build a signed Android release APK by putting your keystore and signing credentials outside the repository (`ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, or `~/.filmlogger/release-signing.properties`):
 

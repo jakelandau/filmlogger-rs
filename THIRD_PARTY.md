@@ -10,7 +10,7 @@ its own license and is not relicensed by FilmLogger.
 
 - **Direct dependencies** are listed with their exact pinned version.
 - **Materially shipped transitive/runtime components** that are packaged in the
-  APK, Windows installer, or DEB/RPM (for example graphics runtimes,
+  APK, Windows installer, or Flatpak bundle (for example graphics runtimes,
   HTTP/network stacks, or bundled web/PKI data) are listed explicitly or by
   grouped runtime chain.
 - **Bundled runtimes** produced by packaging tools (the JDK runtime, Skiko/Skia,
@@ -142,9 +142,10 @@ artifact.
 
 | Runtime | Bundled by | License / notices |
 |---|---|---|
-| Eclipse Temurin 25 LTS / Microsoft Build of OpenJDK 25 LTS runtime | `jpackage`/`jlink` inside the Windows x64/ARM64 installers and Linux DEB/RPM desktop packages (Temurin on x64/Linux, Microsoft Build on Windows ARM64); includes the JDK's bundled legal notices | GPL-2.0-with-Classpath-Exception |
-| Skiko / Skia | Compose Desktop native runtime shipped with the desktop packages | Apache-2.0 / BSD-3-Clause |
+| Eclipse Temurin 25 LTS / Microsoft Build of OpenJDK 25 LTS runtime | `jpackage`/`jlink` inside the Windows x64/ARM64 installers and Linux Flatpak bundles (Temurin on x64/Linux, Microsoft Build on Windows ARM64); includes the JDK's bundled legal notices | GPL-2.0-with-Classpath-Exception |
+| Skiko / Skia | Compose Desktop native runtime shipped with the desktop packages and Flatpak bundles | Apache-2.0 / BSD-3-Clause |
 | SQLite | compiled into the Rust cdylib through `rusqlite`/`libsqlite3-sys` | Public domain |
+| FreeDesktop runtime (`org.freedesktop.Platform//25.08`) | Flatpak runtime dependency installed separately from Flathub, not embedded in the FilmLogger `.flatpak` bundle or Pages repository; supplies glibc and desktop/graphics libraries for the sandbox | Free/open-source components under their respective licenses; see the runtime's installed metadata and licenses |
 
 ## Assets and data
 
@@ -178,6 +179,8 @@ packages:
 | `cargo-ndk` | cargo-ndk 4.x | Build `aarch64-linux-android` cdylib |
 | Rust toolchain | stable Cargo/rustc + clippy/rustfmt | Build and lint Rust core/FFI |
 | Inno Setup | Inno Setup 6.7.1 on CI runners (6.7+/7 compatible) | Build Windows x64/ARM64 `.exe` installers from the jpackage app image; build-only, not distributed as a tool (installer credits retained via `AppComments`) |
+| Flatpak toolchain | `flatpak`, `flatpak-builder`, `ostree`, `appstreamcli` (`appstream`), `desktop-file-validate` (`desktop-file-utils`), and GnuPG on Linux CI runners | Build, sign, validate, and publish the Linux Flatpak bundle and Pages repository; build-only |
+| Flathub runtime/SDK | `org.freedesktop.Platform//25.08` and `org.freedesktop.Sdk//25.08` from Flathub | Flatpak runtime dependency and build SDK; not redistributed in FilmLogger artifacts |
 | Xcode / Swift | macOS CI Swift 5.9+ | Swift package smoke test |
 | GitHub Actions | CI/release workflows | Validation and packaging |
 
@@ -197,7 +200,7 @@ packages:
 | Public domain | SQLite (bundled via rusqlite) | Yes — no conditions. |
 | GPL-2.0-with-Classpath-Exception | bundled Eclipse Temurin / Microsoft Build of OpenJDK 25 LTS runtime | Yes for the combined application: the Classpath Exception permits linking with independent modules under another license (including AGPL-3.0); the JDK runtime remains under GPLv2-with-Classpath-Exception with its bundled legal notices. |
 | Inno Setup license | Windows installer build tool (not distributed) | Yes — build-only custom permissive-style license permits any use, including commercial use, with notices retained; commercial purchase is requested but not required. Generated installers are unrestricted. |
-| EPL-1.0 | JUnit 4, test-only | Not compatible in a combined distribution (EPL-1.0 has no secondary-license clause), but it is a test dependency: it never enters the APK, Windows installer, or DEB/RPM, so it does not affect the licensed work. Do not ship JUnit 4 with the binaries. |
+| EPL-1.0 | JUnit 4, test-only | Not compatible in a combined distribution (EPL-1.0 has no secondary-license clause), but it is a test dependency: it never enters the APK, Windows installer, or Flatpak bundle, so it does not affect the licensed work. Do not ship JUnit 4 with the binaries. |
 | Wikimedia Commons per-file licenses | official rating symbols | Assets are not relicensed by the AGPL; each file stays under its Commons license and requires the attribution recorded in the per-file manifest. |
 
 No dependency in the shipped product is GPL-only or AGPL-3.0-incompatible

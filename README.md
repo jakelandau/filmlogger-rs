@@ -30,7 +30,7 @@ Want to build from source yourself? Here's what you need.
     cargo install cargo-ndk --locked
     ```
 - **Windows installer** — Inno Setup 6.7 or newer (7 works too), with `ISCC.exe` on `PATH` or install location, or pass `-Piscc=/path/to/ISCC.exe`.
-- **Linux packages** — `fakeroot` and `rpm`; build on Ubuntu 22.04 so the packages keep the glibc 2.35 compatibility floor.
+- **Linux Flatpak** — `flatpak`, `flatpak-builder`, `appstreamcli`, `desktop-file-validate`, and GnuPG, plus the `org.freedesktop.Platform//25.08` runtime and `org.freedesktop.Sdk//25.08` SDK from Flathub. Packaging is done on Linux x86_64 or aarch64 from the jpackage app image.
 - **Swift foundations (optional)** — macOS with Xcode/Swift 5.9 or newer.
 
 The TMDB key is compiled into the app, not read at runtime. Set `TMDB_API_KEY` in your shell before building, or pass it to Gradle as `-PtmdbApiKey=...` (Gradle daemons do not inherit your shell environment). Either an API key or a Read Access Token works. Without a key the app builds, but fails to open with a missing TMDB API key message.
@@ -86,10 +86,12 @@ Build a local desktop package:
 bash ./gradlew :desktopApp:packageWindowsInstaller \
   -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"
 
-# Linux DEB and RPM
-bash ./gradlew :desktopApp:packageDeb :desktopApp:packageRpm \
+# Linux Flatpak: first build the app image, then wrap it with flatpak-builder
+bash ./gradlew :desktopApp:createDistributable \
   -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"
 ```
+
+From the repository root, sign and package the app image into a `.flatpak` bundle with `scripts/flatpak/build.sh`; see [docs/RELEASING.md](docs/RELEASING.md) for the signing environment and repository publication flow. Linux packages are installed and updated through Flatpak.
 
 Build a signed Android release APK by putting your keystore and signing credentials outside the repository (`ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, or `~/.filmlogger/release-signing.properties`):
 

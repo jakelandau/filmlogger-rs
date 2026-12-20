@@ -139,8 +139,8 @@ impl Format {
     /// presentation-flag policies.
     ///
     /// [`Format::Theatre`] checks that the projection runs in the screen and
-    /// that every flag is allowed (and, where the screen forces one, on) for
-    /// both the projection and the screen. [`Format::Home`] checks the
+    /// that every flag that is on is allowed for both the projection and the
+    /// screen. [`Format::Home`] checks the
     /// medium-specific flag rules (3D Blu-ray forces 3D; UHD Blu-ray allows
     /// optional HFR; other media carry neither).
     ///
@@ -198,12 +198,7 @@ impl Format {
         ] {
             let proj_ok = projection.allows(flag);
             let screen_ok = screen.allows(flag);
-            let forced = screen.forces(flag);
-            let ok = if forced {
-                on && proj_ok && screen_ok
-            } else {
-                !on || (proj_ok && screen_ok)
-            };
+            let ok = !on || (proj_ok && screen_ok);
             if !ok {
                 return Err(Error::FlagMismatch {
                     flag,
@@ -405,12 +400,6 @@ impl ScreenClass {
             | ScreenClass::ImaxRetrofit => !matches!(flag, Flag::Dbox),
             ScreenClass::ScreenX => false,
         }
-    }
-
-    /// Whether the given presentation flag must be on in this auditorium.
-    #[must_use]
-    pub fn forces(&self, flag: Flag) -> bool {
-        matches!(flag, Flag::ThreeD) && matches!(self, ScreenClass::FourDx | ScreenClass::Ultra4Dx)
     }
 
     /// The screen's aspect ratio, when it distinguishes the class.
@@ -1499,12 +1488,11 @@ mod tests {
     }
 
     #[test]
-    fn screen_allows_and_forces_flags() {
+    fn screen_allows_flags() {
         let regular = ScreenClass::Regular;
         assert!(regular.allows(Flag::ThreeD));
         assert!(regular.allows(Flag::Hfr));
         assert!(regular.allows(Flag::Dbox));
-        assert!(!regular.forces(Flag::ThreeD));
 
         let vip = ScreenClass::Vip;
         assert!(vip.allows(Flag::ThreeD));
@@ -1515,10 +1503,11 @@ mod tests {
         assert!(four_dx.allows(Flag::ThreeD));
         assert!(four_dx.allows(Flag::Hfr));
         assert!(!four_dx.allows(Flag::Dbox));
-        assert!(four_dx.forces(Flag::ThreeD));
-        assert!(!four_dx.forces(Flag::Hfr));
 
-        assert!(ScreenClass::Ultra4Dx.forces(Flag::ThreeD));
+        let ultra_4dx = ScreenClass::Ultra4Dx;
+        assert!(ultra_4dx.allows(Flag::ThreeD));
+        assert!(ultra_4dx.allows(Flag::Hfr));
+        assert!(!ultra_4dx.allows(Flag::Dbox));
 
         let screen_x = ScreenClass::ScreenX;
         assert!(!screen_x.allows(Flag::ThreeD));
@@ -1609,21 +1598,26 @@ mod tests {
     }
 
     #[test]
-    fn validate_theatre_forced_flag_missing() {
-        let bad = Format::Theatre {
-            projection: Projection::Dci(Dci::Laser4K),
-            screen: ScreenClass::FourDx,
-            three_d: false,
-            hfr: false,
-            dbox: false,
-        };
-        assert!(matches!(
-            bad.validate(),
-            Err(Error::FlagMismatch {
-                flag: Flag::ThreeD,
-                ..
-            })
-        ));
+    fn validate_theatre_4dx_allows_2d_and_3d() {
+        for screen in [ScreenClass::FourDx, ScreenClass::Ultra4Dx] {
+            let two_d = Format::Theatre {
+                projection: Projection::Dci(Dci::Laser4K),
+                screen: screen.clone(),
+                three_d: false,
+                hfr: false,
+                dbox: false,
+            };
+            assert!(two_d.validate().is_ok());
+
+            let three_d = Format::Theatre {
+                projection: Projection::Dci(Dci::Laser4K),
+                screen,
+                three_d: true,
+                hfr: false,
+                dbox: false,
+            };
+            assert!(three_d.validate().is_ok());
+        }
     }
 
     #[test]

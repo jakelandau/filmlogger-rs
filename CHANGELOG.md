@@ -273,6 +273,9 @@ example `## [0.1.0] - 2026-11-15`.
 
 ### Fixed
 
+- 4DX and Ultra 4DX auditoria can now be logged in 2D: those screens no longer
+  force the 3D flag, the picker leaves 3D optional, and log badges show 3D only
+  for 3D viewings.
 - Android release APKs no longer declare `REQUEST_INSTALL_PACKAGES` or launch
   the system APK installer in-app. Updates open the release APK download in the
   browser so Google Play Protect does not flag sideloaded builds as potentially

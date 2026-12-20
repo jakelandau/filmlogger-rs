@@ -38,7 +38,7 @@ fun formatFlags(format: Format?): List<FormatFlag> = when (format) {
         val motionScreen =
             format.screen is ScreenClass.FourDx || format.screen is ScreenClass.Ultra4Dx
         buildList {
-            if (format.threeD || motionScreen) add(FormatFlag.THREE_D)
+            if (format.threeD) add(FormatFlag.THREE_D)
             if (format.hfr) add(FormatFlag.HFR)
             if (format.dbox || motionScreen) add(FormatFlag.MOTION)
         }

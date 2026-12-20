@@ -52,7 +52,7 @@ pub struct FormatLegality {
     pub screen: String,
     /// The flags this combination may carry.
     pub allowed_flags: Vec<String>,
-    /// The flags this combination must carry.
+    /// The flags this combination must carry (theatre screens force none).
     pub forced_flags: Vec<String>,
 }
 
@@ -336,15 +336,6 @@ fn allowed_flags(projection: &Projection, screen: &ScreenClass) -> Vec<String> {
         .collect()
 }
 
-/// The presentation-flag keys the auditorium forces.
-fn forced_flags(screen: &ScreenClass) -> Vec<String> {
-    FLAG_KEYS
-        .iter()
-        .filter(|(_, flag)| screen.forces(*flag))
-        .map(|(key, _)| (*key).to_owned())
-        .collect()
-}
-
 /// The whole format catalog, built from the non-custom variants.
 #[must_use]
 pub fn format_catalog() -> FormatCatalog {
@@ -367,7 +358,7 @@ pub fn format_catalog() -> FormatCatalog {
                     technology: projection.tech_key().to_owned(),
                     screen: screen.key().to_owned(),
                     allowed_flags: allowed_flags(&projection, &screen),
-                    forced_flags: forced_flags(&screen),
+                    forced_flags: Vec::new(),
                 });
             }
         }
@@ -958,6 +949,22 @@ mod tests {
                 "{key} should not allow presentation flags"
             );
         }
+    }
+
+    #[test]
+    fn motion_screens_force_no_flags() {
+        let catalog = format_catalog();
+        let mut seen = 0;
+        for row in catalog
+            .legal
+            .iter()
+            .filter(|row| row.screen == "4dx" || row.screen == "ultra_4dx")
+        {
+            seen += 1;
+            assert!(row.allowed_flags.iter().any(|f| f == "three_d"));
+            assert!(row.forced_flags.is_empty(), "{row:?} should force nothing");
+        }
+        assert_eq!(seen, 2 * catalog.technologies["dci"].len());
     }
 
     #[test]

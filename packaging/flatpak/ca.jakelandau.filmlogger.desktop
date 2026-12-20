@@ -8,3 +8,4 @@ Terminal=false
 Categories=AudioVideo;Video;
 Keywords=film;movie;cinema;log;diary;
 StartupNotify=true
+StartupWMClass=ca-jakelandau-filmlogger-desktop-MainKt

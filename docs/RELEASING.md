@@ -153,8 +153,8 @@ automatically. Before removing an old DEB/RPM install:
 4. Uninstall the old DEB/RPM package.
 
 The Flatpak file chooser is not portal-backed yet; the manifest grants access
-to Documents and Downloads so export and import work. A one-time migration
-prompt was not added in this branch.
+to Documents and Downloads (creating those directories if missing) so export
+and import work. A one-time migration prompt was not added in this branch.
 
 ## CI and release checks
 

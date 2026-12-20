@@ -61,6 +61,8 @@ cleanup() {
     flatpak kill "$APP_ID" >/dev/null 2>&1 || true
     flatpak uninstall --user -y --delete-data "$APP_ID" >/dev/null 2>&1 || true
     flatpak remote-delete --user --force filmlogger >/dev/null 2>&1 || true
+    rm -f "$HOME/Documents/filmlogger-sandbox-write-test" \
+        "$HOME/Downloads/filmlogger-sandbox-write-test"
     if [[ -n "$server_pid" ]]; then
         kill "$server_pid" 2>/dev/null || true
     fi
@@ -108,6 +110,21 @@ export FLATPAK_REPO_URL="http://127.0.0.1:${port}/flatpak/repo/"
 curl --fail --silent --show-error "${FLATPAK_SITE_URL}filmlogger-beta.flatpakref" --output /dev/null
 flatpak install -y --user --from "${FLATPAK_SITE_URL}filmlogger-beta.flatpakref"
 flatpak info --user "$APP_ID" >/dev/null
+
+# The non-portal Swing file chooser relies on exactly these two mounts for
+# database export and import. Verify writes from inside the sandbox land in the
+# host Documents and Downloads directories.
+sandbox_file="filmlogger-sandbox-write-test"
+for directory in Documents Downloads; do
+    mkdir -p "$HOME/$directory"
+    host_file="$HOME/$directory/$sandbox_file"
+    rm -f "$host_file"
+    flatpak run --command=sh "$APP_ID" -c \
+        "printf flatpak-sandbox-ok > \"\$HOME/$directory/$sandbox_file\""
+    [[ "$(cat "$host_file" 2>/dev/null || true)" == "flatpak-sandbox-ok" ]] ||
+        die "Flatpak could not write a database-style file to $directory"
+    rm -f "$host_file"
+done
 
 website_repo="$work/site/flatpak/repo"
 published_old="$(ostree --repo="$website_repo" rev-parse "$ref")"

@@ -455,8 +455,11 @@ Notes:
   bundled JDK runtime and cdylib), targets
   `org.freedesktop.Platform//25.08`/`org.freedesktop.Sdk//25.08`, and installs
   the launcher, desktop entry, metainfo, and icon under `/app`. Its sandbox has
-  network, X11, IPC, DRI, and only Documents/Downloads access for the
-  non-portal Swing file chooser. The database is app-local under
+  network, X11, IPC, DRI, and only Documents/Downloads access (`:create`, so
+  those directories exist on minimal systems) for the non-portal Swing file
+  chooser. The desktop entry sets `StartupWMClass` to the jpackage launcher's
+  WM class so desktop docks and taskbars associate the window with the
+  `ca.jakelandau.filmlogger` icon. The database is app-local under
   `~/.var/app/ca.jakelandau.filmlogger/`; it does not share the old DEB/RPM
   `~/.config/ca.jakelandau.filmlogger/watch_log.db` path, so migration is via
   the old app's Export database and the Flatpak's Import database actions.

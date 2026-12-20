@@ -10,9 +10,10 @@ finish-args:
   - --socket=x11
   - --device=dri
   # The Swing file chooser is not portal-backed yet. Limit its host access to
-  # the two user directories used for database export and import.
-  - --filesystem=xdg-documents
-  - --filesystem=xdg-download
+  # the two user directories used for database export and import, creating them
+  # on minimal systems that do not have xdg-user-dirs configured.
+  - --filesystem=xdg-documents:create
+  - --filesystem=xdg-download:create
 
 modules:
   - name: filmlogger

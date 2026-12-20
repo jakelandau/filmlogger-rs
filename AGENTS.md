@@ -455,9 +455,10 @@ Notes:
   bundled JDK runtime and cdylib), targets
   `org.freedesktop.Platform//25.08`/`org.freedesktop.Sdk//25.08`, and installs
   the launcher, desktop entry, metainfo, and icon under `/app`. Its sandbox has
-  network, X11, IPC, DRI, and only Documents/Downloads access (`:create`, so
-  those directories exist on minimal systems) for the non-portal Swing file
-  chooser. The desktop entry sets `StartupWMClass` to the jpackage launcher's
+  network, X11, IPC, DRI, and only the XDG Documents/Downloads directories plus
+  created `~/Documents` and `~/Downloads` fallbacks for the non-portal Swing
+  file chooser (so it works with localized XDG names and without xdg-user-dirs
+  configured). The desktop entry sets `StartupWMClass` to the jpackage launcher's
   WM class so desktop docks and taskbars associate the window with the
   `ca.jakelandau.filmlogger` icon. The database is app-local under
   `~/.var/app/ca.jakelandau.filmlogger/`; it does not share the old DEB/RPM

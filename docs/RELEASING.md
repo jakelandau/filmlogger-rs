@@ -153,8 +153,10 @@ automatically. Before removing an old DEB/RPM install:
 4. Uninstall the old DEB/RPM package.
 
 The Flatpak file chooser is not portal-backed yet; the manifest grants access
-to Documents and Downloads (creating those directories if missing) so export
-and import work. A one-time migration prompt was not added in this branch.
+to the XDG Documents and Downloads directories plus fixed `~/Documents` and
+`~/Downloads` fallbacks (created if missing) so export and import work with
+localized directory names and on systems without `xdg-user-dirs` configured. A
+one-time migration prompt was not added in this branch.
 
 ## CI and release checks
 

@@ -132,14 +132,14 @@ cargo fmt --all -- --check
 cd apps/client
 bash ./gradlew :shared:desktopTest
 bash ./gradlew :desktopApp:createDistributable -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"
-bash ./gradlew :desktopApp:packageMsi -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"
+bash ./gradlew :desktopApp:packageWindowsInstaller -PappVersion=0.1.0 -PtmdbApiKey="$TMDB_API_KEY"
 bash ./gradlew :androidApp:assembleDebug -PtmdbApiKey="$TMDB_API_KEY" -PcargoBin="$(command -v cargo)" -PndkRoot="$ANDROID_NDK_HOME"
 adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
 ```
 
-Historical note: Linux packaging (`packageDeb`, `packageRpm`) runs in CI and
-on the release hosts; the current commands are in `AGENTS.md` and
-`docs/RELEASING.md`.
+Historical note: Linux DEB/RPM packaging (`packageDeb`, `packageRpm`) was
+replaced by Flatpak, and Windows MSI packaging by Inno Setup; the current
+commands are in `AGENTS.md` and `docs/RELEASING.md`.
 
 ## Required manual release steps
 
@@ -154,10 +154,11 @@ These require maintainer action:
 3. Push a `v*` tag to run the release workflow. Agents may push prerelease tags
    only (`v0.1.0-beta.3`); stable tags and stable releases are cut by a
    maintainer — see `AGENTS.md`.
-4. Verify install/update/uninstall on a real Windows machine and one DEB- and
-   one RPM-family Linux distribution after the first published release. The
-   local dry run built and launched the DEB; the Windows MSI and app-image were
-   built and launched.
+4. Verify install/update/uninstall on real Windows x64/ARM64, Android, and
+   Flatpak Linux systems after publishing. The local Flatpak smoke test covers
+   descriptor install, launch, update, stable publication, and database
+   persistence; follow the stable release checklist in `docs/RELEASING.md`
+   before a stable tag.
 
 ## Known limitations
 
@@ -165,4 +166,7 @@ These require maintainer action:
   manifest is signed and verified.
 - Linux accessibility is not supported by Compose Multiplatform; TalkBack and
   Windows JAB are supported.
-- Windows ARM64, macOS, iOS, and web are out of scope.
+- Linux distribution is Flatpak-only; older DEB/RPM users migrate data through
+  the app's Export database / Import database actions.
+- macOS, iOS, and web are out of scope for the current Compose client; Windows
+  ARM64 and Linux ARM64 are shipped.

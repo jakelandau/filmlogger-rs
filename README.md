@@ -4,7 +4,7 @@ Do you like watching movies? Do you want to keep track of when you saw them, and
 
 Let me introduce you to FilmLogger. Free and open source, as all good software should be. Currently available for Windows (x86_64/AArch64), Linux (x86_64/AArch64), and Android (AArch64), with macOS, iOS and iPadOS support Coming Soon™️.
 
-NOTE: If you're just a user and have no knowledge of code, stop here and go grab the [latest release](https://github.com/jakelandau/filmlogger-rs/releases)! Pre-release builds like betas should only be used if you're interested in providing feedback on new changes; please export your logs before installing or updating to a pre-release build, to ensure you do not lose your data.
+NOTE: If you're just a user and have no knowledge of code, stop here and go grab the [latest release](https://github.com/jakelandau/filmlogger-rs/releases)! Pre-release builds (beta and release-candidate) should only be used if you're interested in providing feedback on new changes; please export your logs before installing or updating to a pre-release build, to ensure you do not lose your data.
 
 ## Overview
 
@@ -161,6 +161,8 @@ bash apps/swift-client/scripts/test.sh
 
 This generates the Swift UniFFI bindings and runs the `FilmLoggerKit` tests. There is no SwiftUI app target yet.
 
+**LLM-Generated Segment Ended**
+
 ## Maintenance Links
 
 Are you an agent? Go check out [AGENTS.md](AGENTS.md), robot friend! Happy vibecoding to you!
@@ -171,6 +173,6 @@ Finally, are you just looking for the [CHANGELOG.md](CHANGELOG.md) file? There y
 
 ## License
 
-FilmLogger is licensed under the [GNU Affero General Public License v3 (or later)](LICENSE). Even though the client apps are currently just desktop apps, the fact that the backend Rust library COULD be used for a webservice means I do not want to allow some cloud-based app to embrace, extend, extinguish, and thus we are using AGPL rather than just GPL. Follow the license, or else.
+FilmLogger is licensed under the [GNU Affero General Public License v3 (or later)](LICENSE). Even though the client apps are currently just desktop apps, the fact that the backend Rust library COULD be used for a webservice means I do not want to allow some cloud-based app to embrace, extend, extinguish, and thus we are using AGPL rather than just GPL. Follow the license, or else!
 
 Third-party dependencies have their licenses and license compatibility docuemnted in [THIRD_PARTY.md](THIRD_PARTY.md), and all are AGPL-v3.0-or-later compatible.

@@ -270,7 +270,7 @@ jobs:
             --work build/flatpak \
             --repo flatpak-out/repo \
             --bundle "flatpak-out/filmlogger-ci-linux-${{ matrix.arch }}.flatpak"
-      - name: Test Flatpak install, launch, and update
+      - name: Test Flatpak install, update, and stable publication
         if: matrix.arch == 'x86_64'
         run: |
           scripts/flatpak/smoke-test.sh \

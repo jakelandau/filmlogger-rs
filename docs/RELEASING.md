@@ -128,9 +128,11 @@ submission.
 
 `scripts/flatpak/smoke-test.sh` exercises the entire local update path:
 descriptor install, Xvfb launch, a new signed snapshot with the old commit
-pruned, `flatpak update`, and database persistence. It removes any installed
-copy of FilmLogger from the current user's Flatpak installation, so run it only
-on a disposable user or CI runner:
+pruned, `flatpak update`, database persistence, and a stable publication that
+advances beta, updates the installed beta app, and installs fresh from
+`filmlogger-stable.flatpakref`. It removes any installed copy of FilmLogger
+from the current user's Flatpak installation, so run it only on a disposable
+user or CI runner:
 
 ```sh
 scripts/flatpak/smoke-test.sh \
@@ -166,13 +168,15 @@ and Windows installers on Windows x64/ARM64; Linux app-image packaging on both
 architectures; Android lint plus debug and unsigned release assembly; and a
 Flatpak job. The Flatpak job builds a signed test bundle on both architectures
 with a throwaway OpenPGP key. On x86_64 it also runs the install/launch/pruned
-update smoke test. No production signing secret is available to pull requests
-or ordinary CI runs.
+update smoke test and the stable publication path. No production signing secret
+is available to pull requests or ordinary CI runs.
 
 Release-only checks add the signed Flatpak repository publication, public
-Pages verification, and the signed Android APK. The release job stages only the
-bundles and descriptors as release assets; the OSTree repository itself lives
-on Pages. A failed run consumes its tag; fix the cause and tag the next suffix.
+Pages verification, and the signed Android APK. The release `verify` job runs
+Rust format, clippy, and workspace tests plus the Compose shared/desktop tests.
+The release job stages only the bundles and descriptors as release assets; the
+OSTree repository itself lives on Pages. A failed run consumes its tag; fix the
+cause and tag the next suffix.
 
 ## GitHub Actions secrets
 
@@ -294,32 +298,72 @@ upgrade without switching branches.
 
 ## Cutting a release
 
+### Prerelease
+
 1. Update the changelog and any human-facing release notes as needed (the
-   workflow sets build versions from the tag). Make sure the Flatpak signing
-   public key and Pages prerequisites above are in place for the first Flatpak
-   release.
+   workflow sets build versions from the tag). Leave `## [Unreleased]` in place
+   for prereleases. Make sure the Flatpak signing public key and Pages
+   prerequisites above are in place.
 2. Commit the changes, push to `main`, and wait for CI to be green on that exact
    commit. The release workflow re-validates the tag and runs Rust format,
-   clippy, and tests, but it does not replace the full CI matrix.
-3. Tag and push:
+   clippy, workspace tests, and the Compose shared/desktop tests, but it does
+   not replace the full CI matrix.
+3. Tag and push a new prerelease suffix (never reuse or force-move a tag):
 
 ```sh
-git tag v0.1.0-rc.2
-git push origin v0.1.0-rc.2
+git tag v0.1.0-rc.6
+git push origin v0.1.0-rc.6
 ```
 
 The release job updates the beta branch, verifies the public Pages repository,
 generates checksums and the Ed25519 signature, and publishes the GitHub
-prerelease. Check `gh release view v0.1.0-rc.2 --json isPrerelease,assets` for
+prerelease. Check `gh release view v0.1.0-rc.6 --json isPrerelease,assets` for
 the two `.flatpak` bundles, descriptors, Windows installers, APK, and checksum
-files. Install RC.2 from
+files. Install the RC from
 `https://jakelandau.github.io/filmlogger-rs/flatpak/filmlogger-beta.flatpakref`
 on a clean Linux system and confirm updates arrive with `flatpak update`.
 
-For the first stable release, use a stable tag (for example `v0.1.0`). The
-workflow updates both `stable` and `beta` and now emits
+### First stable release
+
+Stable tags are human-only; agents may cut prereleases only. Use a stable tag
+(for example `v0.1.0`); the workflow updates both `stable` and `beta` and emits
 `filmlogger-stable.flatpakref`. Prerelease tags must have a SemVer prerelease
-suffix; never reuse or force-move a tag.
+suffix. Before tagging:
+
+1. Rename the `CHANGELOG.md` `Unreleased` section to the release version and
+   date (for example `## [0.1.0] - 2026-12-22`) and leave a fresh `Unreleased`
+   section above it. Update release notes and the docs to match the release.
+2. Confirm every secret and Pages prerequisite in this document is in place,
+   and that the CI Flatpak smoke test has exercised the stable publication path
+   on the release commit.
+3. Complete the manual update matrix:
+   - Windows x64 and ARM64: fresh install; update from the previous RC through
+     the in-app updater (confirm `0.1.0` outranks the RC, the elevated helper
+     installs and relaunches, and the database survives); uninstall.
+   - Android: update from the previous RC through the browser APK handoff
+     (same signing certificate, increasing `versionCode`, preserved database).
+   - Linux Flatpak x86_64 and aarch64: fresh install from
+     `filmlogger-stable.flatpakref`; update a beta RC install to the stable
+     commit through `flatpak update` (stable also advances beta); confirm the
+     database persists and an old rc.1 DEB/RPM database imports through
+     Settings if applicable.
+   - Accessibility spot check with TalkBack and the Windows screen reader.
+4. Decide the Windows signing story: Authenticode-sign the installers, or
+   document the SmartScreen warning and SHA-256 verification steps in the
+   stable release notes.
+5. Commit any remaining changes to `main`, wait for green CI on that exact
+   commit, then tag and push:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+After the release job succeeds, check
+`gh release view v0.1.0 --json isPrerelease,assets` (must not be a prerelease,
+and must include `filmlogger-stable.flatpakref`), confirm
+`https://api.github.com/repos/jakelandau/filmlogger-rs/releases/latest` returns
+`v0.1.0`, and confirm an installed RC sees the update.
 
 ## macOS
 

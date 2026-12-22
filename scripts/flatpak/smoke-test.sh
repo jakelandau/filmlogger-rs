@@ -4,8 +4,9 @@
 # It uses the current user's Flatpak installation, removes any installed copy of
 # FilmLogger, installs the test app from a locally generated beta descriptor,
 # checks that the database survives an update through a pruned repository
-# snapshot, and removes the test app and remote afterwards. Run only on a
-# disposable user/CI runner.
+# snapshot, publishes a stable release that also advances beta, verifies both
+# branches and the stable descriptor, and removes the test app and remote
+# afterwards. Run only on a disposable user/CI runner.
 #
 # Usage:
 #   scripts/flatpak/smoke-test.sh --repo PATH --bundle PATH \
@@ -213,4 +214,69 @@ installed_new="$(flatpak info --user --show-commit "$APP_ID")"
 start_app || die "FilmLogger did not relaunch after the update"
 stop_app
 
-echo "Flatpak smoke test passed: descriptor install, launch, pruned update, and database persistence."
+# Simulate the first stable release: create a new signed stable commit, publish
+# it to stable while advancing beta, then verify the public-repo checker, a
+# beta-to-stable update, and a fresh install from the stable descriptor.
+stable_ref="app/$APP_ID/$arch/stable"
+stable_version="${version}-stable"
+flatpak build-commit-from \
+    --src-repo="$repo" \
+    --src-ref="$ref" \
+    --gpg-sign="$FLATPAK_GPG_KEY_ID" \
+    --gpg-homedir="$GNUPGHOME" \
+    --subject="FilmLogger $stable_version stable" \
+    --force \
+    "$repo" "$stable_ref"
+
+"$SCRIPT_DIR/publish-repo.sh" \
+    --site "$work/site" \
+    --release-assets "$work/release" \
+    --version "$stable_version" \
+    --source-branch stable \
+    --prerelease false \
+    --repo "$arch=$repo"
+
+published_stable="$(ostree --repo="$website_repo" rev-parse "$stable_ref")"
+published_beta="$(ostree --repo="$website_repo" rev-parse "$ref")"
+[[ "$published_beta" == "$published_stable" ]] ||
+    die "stable publication did not advance beta to the stable commit"
+for descriptor in \
+    "$work/site/flatpak/filmlogger-stable.flatpakref" \
+    "$work/site/flatpak/filmlogger-beta.flatpakref" \
+    "$work/site/flatpak/filmlogger.flatpakrepo" \
+    "$work/release/filmlogger-stable.flatpakref" \
+    "$work/release/filmlogger-beta.flatpakref" \
+    "$work/release/filmlogger.flatpakrepo"; do
+    [[ -s "$descriptor" ]] ||
+        die "missing descriptor after stable publication: $descriptor"
+done
+
+"$SCRIPT_DIR/verify-public-repo.sh" \
+    --site "$work/site" \
+    --version "$stable_version" \
+    --branch beta \
+    --branch stable \
+    --arch "$arch" \
+    --attempts 1 \
+    --delay 0
+
+flatpak update -y --user "$APP_ID"
+installed_stable="$(flatpak info --user --show-commit "$APP_ID")"
+[[ "$installed_stable" == "$published_stable" ]] ||
+    die "beta install did not update to the stable commit"
+[[ -f "$db" && "$(stat -c %i "$db")" == "$inode_before" ]] ||
+    die "database changed during the beta-to-stable update"
+
+# Uninstall without --delete-data, remove the remote, then install from the
+# stable descriptor to exercise the first-stable install path while preserving
+# the user database.
+flatpak uninstall -y --user "$APP_ID"
+flatpak remote-delete --user --force filmlogger
+flatpak install -y --user --from "${FLATPAK_SITE_URL}filmlogger-stable.flatpakref"
+installed_fresh="$(flatpak info --user --show-commit "$APP_ID")"
+[[ "$installed_fresh" == "$published_stable" ]] ||
+    die "stable descriptor installed $installed_fresh, expected $published_stable"
+start_app || die "FilmLogger did not launch from the stable descriptor"
+stop_app
+
+echo "Flatpak smoke test passed: descriptor install, launch, pruned update, database persistence, and beta-to-stable publication."

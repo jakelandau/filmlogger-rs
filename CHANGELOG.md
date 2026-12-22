@@ -4,9 +4,10 @@ All notable changes to FilmLogger are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Until the first release tag is created, changes stay under **Unreleased**. When
-tagging, rename that heading to the release version and add the date, for
-example `## [0.1.0] - 2026-11-15`.
+Until the first stable release is cut, changes stay under **Unreleased**;
+prerelease tags leave that heading in place. When cutting a stable release,
+rename it to the release version and add the date, for example
+`## [0.1.0] - 2026-11-15`, and keep a fresh **Unreleased** section above it.
 
 ## [Unreleased]
 

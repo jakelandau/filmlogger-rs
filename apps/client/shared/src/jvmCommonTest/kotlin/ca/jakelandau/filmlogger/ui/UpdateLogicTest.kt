@@ -16,7 +16,9 @@ class UpdateLogicTest {
     @Test
     fun stableOutranksPrereleaseOfTheSameCoreVersion() {
         assertTrue(UpdateLogic.isNewer("0.1.0", "0.1.0-beta.1"))
+        assertTrue(UpdateLogic.isNewer("0.1.0", "0.1.0-rc.5"))
         assertFalse(UpdateLogic.isNewer("0.1.0-beta.1", "0.1.0"))
+        assertFalse(UpdateLogic.isNewer("0.1.0-rc.5", "0.1.0"))
     }
 
     @Test

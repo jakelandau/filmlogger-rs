@@ -80,6 +80,26 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: android-actions/setup-android@v4
+      - name: Install Android platform for configuration
+        run: sdkmanager --install "platforms;android-37.1" "build-tools;37.0.0"
+      - name: Install Linux desktop runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1 libegl1 libfontconfig1 libfreetype6 \
+            libx11-6 libxext6 libxrender1 libxi6 libxtst6
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Compose shared and desktop tests
+        working-directory: apps/client
+        run: |
+          bash ./gradlew :shared:desktopTest :desktopApp:test \
+            -PappVersion=0.0.0 \
+            -PtmdbApiKey="$TMDB_API_KEY" \
+            -PcargoBin="$(command -v cargo)"
 
   desktop:
     name: Windows installer (${{ matrix.label }})

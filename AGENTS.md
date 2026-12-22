@@ -118,7 +118,8 @@ Compose client:
   desktop entry, AppStream metainfo template, launcher, and `.flatpakref` /
   `.flatpakrepo` templates. `scripts/flatpak/` builds signed bundles, merges
   architecture commits into the Pages repository snapshot, verifies the public
-  repository, and runs the local install/update smoke test.
+  repository, and runs the local install/update smoke test, including stable
+  publication that advances beta and emits the stable descriptor.
 
 Linux desktop distribution is Flatpak only. The app id is
 `ca.jakelandau.filmlogger`; `stable` and `beta` are Flatpak branches of the
@@ -480,8 +481,9 @@ Notes:
   installers on Windows x64 and Windows ARM64, with Linux app-image packaging
   and tests on x64 and app-image packaging on ARM64; a Flatpak job on both
   architectures that builds a signed test Flatpak with a throwaway key and, on
-  x64, runs the descriptor install, launch, pruned update, and database
-  persistence smoke test; Android `lintDebug`/`lintRelease`, debug and unsigned
+  x64, runs the descriptor install, launch, pruned update, database
+  persistence, and beta-to-stable publication smoke test; Android
+  `lintDebug`/`lintRelease`, debug and unsigned
   release assembly on JDK 25; and an uploaded `dependency-reports` artifact
   from `scripts/generate-dependency-reports.sh`.
   The macOS row is the Apple compatibility gate: besides host tests it runs
@@ -491,11 +493,12 @@ Notes:
   the Freedesktop 25.08 runtime/SDK, so the runtime supplies the glibc and
   desktop libraries independently of the host distribution. Release CI first
   validates the tag (SemVer shape and reachability from `main`) and runs a
-  `verify` job (`cargo fmt --check`, clippy, workspace tests) before building
-  Windows x64/ARM64 installers, signed Flatpak bundles and repository commits,
-  and the signed APK. The release job merges the Flatpak builds into the signed
-  Pages snapshot, verifies the public repository, then signs `SHA256SUMS` with
-  Ed25519 before publishing the release. `gradle-wrapper.properties` pins the Gradle
+  `verify` job (`cargo fmt --check`, clippy, workspace tests, and Compose
+  shared/desktop tests) before building Windows x64/ARM64 installers, signed
+  Flatpak bundles and repository commits, and the signed APK. The release job
+  merges the Flatpak builds into the signed Pages snapshot, verifies the public
+  repository, then signs `SHA256SUMS` with Ed25519 before publishing the
+  release. `gradle-wrapper.properties` pins the Gradle
   distribution SHA-256; keep it in step with any wrapper upgrade. Bouncy Castle
   is a desktop dependency (Ed25519 update verification); do not add it back to
   `jvmCommonMain` or the Android APK.
@@ -551,14 +554,15 @@ hand (`gh release create`/`gh release edit --prerelease=false`), or promote an
 existing prerelease — stable cuts are human-only. Tags matching `v*` trigger
 `.github/workflows/release.yml`. The prepare job validates the SemVer tag and
 requires the tagged commit to be reachable from `main`; a verify job runs Rust
-format, clippy, and workspace tests before the package jobs start. It builds
-the Windows x64/ARM64 Inno Setup installers, signed Linux x64/aarch64 Flatpak
-bundles and repository commits, and the signed Android APK (passing
-`-PrequireReleaseSigning=true`). The release job merges the Flatpak commits
-into a force-pushed orphan `flatpak-pages` snapshot, verifies the public Pages
-repository, stages descriptors with the bundles, then publishes `SHA256SUMS`
-and `SHA256SUMS.sig`. Versions come from the tag (Windows installers keep the
-tag version in `AppVersion` while `VersionInfoVersion` uses the numeric base;
+format, clippy, workspace tests, and Compose shared/desktop tests before the
+package jobs start. It builds the Windows x64/ARM64 Inno Setup installers,
+signed Linux x64/aarch64 Flatpak bundles and repository commits, and the signed
+Android APK (passing `-PrequireReleaseSigning=true`). The release job merges
+the Flatpak commits into a force-pushed orphan `flatpak-pages` snapshot,
+verifies the public Pages repository, stages descriptors with the bundles, then
+publishes `SHA256SUMS` and `SHA256SUMS.sig`. Versions come from the tag
+(Windows installers keep the tag version in `AppVersion` while
+`VersionInfoVersion` uses the numeric base;
 Flatpak keeps the full tag version in its metainfo/build branch metadata);
 Android uses the Actions run number as `versionCode`. A prerelease tag updates
 only Flatpak's `beta` branch; a stable tag updates `stable` and advances `beta`
@@ -620,7 +624,8 @@ step. Pushing the tag is the whole action, so get the commit right first.
    gh release view v0.1.0-rc.N --json isPrerelease,assets
    ```
 3. A failed run consumes its tag. Tag the next suffix instead of force-moving or
-   deleting it, and never flip a published release's prerelease flag.
+   deleting it, and never flip a published release's prerelease flag. Follow the
+   stable release checklist in `docs/RELEASING.md` before cutting `v0.1.0`.
 4. Leave `## [Unreleased]` in place for a prerelease; only a stable cut renames
    it to the version heading. The workflow supplies the release body with asset
    and upgrade notes; for a stable cut the maintainer updates the changelog and

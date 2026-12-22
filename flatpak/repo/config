@@ -1,0 +1,12 @@
+[core]
+repo_version=1
+mode=archive-z2
+indexed-deltas=true
+
+[flatpak]
+title=FilmLogger
+comment=FilmLogger desktop releases for Linux
+description=FilmLogger desktop releases for Linux on x86_64 and aarch64
+homepage=https://github.com/jakelandau/filmlogger-rs
+default-branch=beta
+gpg-keys=mDMEaycWYRYJKwYBBAHaRw8BAQdAYT80/ijfDx2X8Mq1ucHhJ+bZS9YvJlwFv84hgENjJmq0QEZpbG1Mb2dnZXIgRmxhdHBhayBzaWduaW5nIDxqYWtlbGFuZGF1QHVzZXJzLm5vcmVwbHkuZ2l0aHViLmNvbT6ImQQTFgoAQRYhBK6VcCHiWSSbdDmkOUrzlt2GKmIQBQJrJxZhAhsDBQkJZgGABQsJCAcCAiICBhUKCQgLAgQWAgMBAh4HAheAAAoJEErzlt2GKmIQe8gA+gN69qWqPyPcoxDjmgrc6Z1W2NR1BLEQmLflzqPb7XnIAP0T3Iyf6NVm+0BbKwv2I9LwTt/+JcG66qPE+i429mt7AQ==

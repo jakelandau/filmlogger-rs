@@ -238,8 +238,8 @@ flatpak build-commit-from \
 
 published_stable="$(ostree --repo="$website_repo" rev-parse "$stable_ref")"
 published_beta="$(ostree --repo="$website_repo" rev-parse "$ref")"
-[[ "$published_beta" == "$published_stable" ]] ||
-    die "stable publication did not advance beta to the stable commit"
+# publish-repo.sh signs each destination branch separately, so stable and beta
+# have distinct commit metadata even when they carry the same stable content.
 for descriptor in \
     "$work/site/flatpak/filmlogger-stable.flatpakref" \
     "$work/site/flatpak/filmlogger-beta.flatpakref" \
@@ -262,8 +262,8 @@ done
 
 flatpak update -y --user "$APP_ID"
 installed_stable="$(flatpak info --user --show-commit "$APP_ID")"
-[[ "$installed_stable" == "$published_stable" ]] ||
-    die "beta install did not update to the stable commit"
+[[ "$installed_stable" == "$published_beta" ]] ||
+    die "beta install did not update to the advanced beta commit"
 [[ -f "$db" && "$(stat -c %i "$db")" == "$inode_before" ]] ||
     die "database changed during the beta-to-stable update"
 

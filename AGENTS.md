@@ -583,8 +583,9 @@ then atomically renames it into place before launching the
 installer: Windows launches one elevated helper that waits for the client to
 exit, runs the new Inno Setup installer silently (`/VERYSILENT
 /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /LOG=<update.log>`), then finds
-the installed executable through the uninstall registry (`InstallLocation`)
-and relaunches it through `explorer.exe` at the user's normal integrity level.
+the installed executable through the uninstall registry (`InstallLocation`,
+normalizing Inno Setup's trailing backslash) and relaunches it through
+`explorer.exe` at the user's normal integrity level.
 Flatpak installs are managed by Flatpak: `updateInstaller().management` is
 `FLATPAK` when `/.flatpak-info` exists on Linux, the startup check is skipped,
 Settings shows Flatpak update guidance instead of the channel picker/button,

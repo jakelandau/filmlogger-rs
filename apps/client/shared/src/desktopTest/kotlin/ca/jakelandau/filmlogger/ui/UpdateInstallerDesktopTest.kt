@@ -73,5 +73,13 @@ class UpdateInstallerDesktopTest {
         assertTrue(script.contains("InstallLocation"))
         assertTrue(script.contains("reg query"))
         assertTrue(lines.contains(":done"))
+        // Inno Setup stores InstallLocation with a trailing backslash; normalize
+        // the path before handing it to Explorer or Explorer opens Documents.
+        assertTrue(
+            lines.contains(
+                "    if /i \"%%A\"==\"InstallLocation\" for %%F in (\"%%C\\FilmLogger.exe\") " +
+                    "do if exist \"%%~fF\" set \"app=%%~fF\"",
+            ),
+        )
     }
 }

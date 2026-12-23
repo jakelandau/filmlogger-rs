@@ -274,6 +274,9 @@ rename it to the release version and add the date, for example
 
 ### Fixed
 
+- Windows in-app updates relaunch FilmLogger instead of opening Documents: the
+  update helper normalizes Inno Setup's trailing `InstallLocation` backslash
+  before handing the executable path to Explorer.
 - 4DX and Ultra 4DX auditoria can now be logged in 2D: those screens no longer
   force the 3D flag, the picker leaves 3D optional, and log badges show 3D only
   for 3D viewings.

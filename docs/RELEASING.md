@@ -232,7 +232,9 @@ The installers are unsigned (no Authenticode certificate yet), but the update
 manifest is signed and verified. Windows desktop updates launch one elevated
 helper that waits for FilmLogger to exit, runs the new Inno Setup installer
 silently, and relaunches the installed executable through Explorer at the
-user's normal integrity level. The installer's postinstall entry also provides
+user's normal integrity level. The helper normalizes the trailing backslash in
+Inno Setup's `InstallLocation` value before passing it to Explorer; a doubled
+separator makes Explorer open Documents instead of the application. The installer's postinstall entry also provides
 the interactive "Launch FilmLogger" checkbox. The fixed Inno Setup `AppId`
 keeps upgrades in place; do not change it without testing an upgrade over an
 installed copy. Prerelease builds from before the Inno Setup transition were

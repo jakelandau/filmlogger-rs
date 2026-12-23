@@ -127,8 +127,8 @@ internal fun windowsUpdateScript(artifact: File): String {
                 "2^>nul ^| findstr /i \"InstallLocation\"') do (",
         )
         add(
-            "    if /i \"%%A\"==\"InstallLocation\" if exist \"%%C\\FilmLogger.exe\" " +
-                "set \"app=%%C\\FilmLogger.exe\"",
+            "    if /i \"%%A\"==\"InstallLocation\" for %%F in (\"%%C\\FilmLogger.exe\") " +
+                "do if exist \"%%~fF\" set \"app=%%~fF\"",
         )
         add("  )")
         add(")")

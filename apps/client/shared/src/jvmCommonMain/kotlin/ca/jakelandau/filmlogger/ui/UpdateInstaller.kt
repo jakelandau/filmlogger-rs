@@ -22,11 +22,11 @@ enum class UpdateManagement {
     /** The app checks GitHub Releases and installs the matching artifact. */
     BUILT_IN,
 
-    /** Flatpak owns installation and updates for the sandboxed app. */
+    /** Flatpak owns installation and updates on Linux. */
     FLATPAK,
 }
 
-/** User-facing explanation for a Flatpak installation, where the app cannot self-update. */
+/** User-facing explanation for Linux builds, where Flatpak manages updates. */
 const val FLATPAK_UPDATE_GUIDANCE: String =
     "Updates are managed by Flatpak. Use your software center or run " +
         "\"flatpak update ca.jakelandau.filmlogger\". Stable and beta builds are " +
@@ -67,8 +67,7 @@ interface UpdateInstaller {
      *
      * Windows downloads, verifies, and launches the elevated installer and exits
      * the process; Android opens the download in the browser for the user to
-     * install there. Flatpak installs are updated externally and never reach
-     * this method.
+     * install there. Linux builds defer to Flatpak and never reach this method.
      */
     suspend fun installUpdate(update: AvailableUpdate): String
 }

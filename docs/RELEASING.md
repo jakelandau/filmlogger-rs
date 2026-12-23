@@ -45,8 +45,8 @@ the GitHub release.
 - GitHub Releases carry per-tag `.flatpak` bundles for offline/manual
   installation. Installing a bundle does not configure automatic updates;
   normal installs use the `.flatpakref`, which adds the Pages remote and lets
-  Flatpak update the app. The in-app updater is disabled inside the Flatpak and
-  Settings explains to use the software center or
+  Flatpak update the app. Linux builds are Flatpak-only, so the in-app updater
+  is disabled on Linux and Settings explains to use the software center or
   `flatpak update ca.jakelandau.filmlogger`.
 
 ### GitHub Pages and signing prerequisites
@@ -245,9 +245,9 @@ Setup build, because their updater looks only for `.msi` assets.
 
 ### Flatpak
 
-Flatpak installs update through the Pages remote. The app does not check GitHub
-Releases or download an installer when it runs inside the Flatpak sandbox
-(marker file `/.flatpak-info`):
+Linux builds are Flatpak-only and update through the Pages remote. They never
+check GitHub Releases or download an installer in-app, regardless of sandbox
+detection:
 
 1. Users install stable or beta from the matching `.flatpakref`.
 2. `flatpak update` (or the software center) fetches the signed repository

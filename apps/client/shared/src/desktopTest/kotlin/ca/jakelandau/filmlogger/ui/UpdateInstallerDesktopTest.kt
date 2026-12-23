@@ -8,27 +8,14 @@ import kotlin.test.assertTrue
 
 class UpdateInstallerDesktopTest {
     @Test
-    fun flatpakSandboxDefersUpdatesToFlatpak() {
-        assertEquals(
-            UpdateManagement.FLATPAK,
-            updateManagementFor("Linux", isFlatpak = true),
-        )
+    fun linuxBuildsAlwaysDeferUpdatesToFlatpak() {
+        assertEquals(UpdateManagement.FLATPAK, updateManagementFor("Linux"))
+        assertEquals(UpdateManagement.FLATPAK, updateManagementFor("Linux 6.8"))
     }
 
     @Test
-    fun hostLinuxUsesTheBuiltInUpdater() {
-        assertEquals(
-            UpdateManagement.BUILT_IN,
-            updateManagementFor("Linux", isFlatpak = false),
-        )
-    }
-
-    @Test
-    fun nonLinuxSandboxMarkerDoesNotDisableTheBuiltInUpdater() {
-        assertEquals(
-            UpdateManagement.BUILT_IN,
-            updateManagementFor("Windows 11", isFlatpak = true),
-        )
+    fun windowsUsesTheBuiltInUpdater() {
+        assertEquals(UpdateManagement.BUILT_IN, updateManagementFor("Windows 11"))
     }
 
     private val installer = File(

@@ -13,7 +13,6 @@ private data class InstallOutcome(val message: String, val replacesClient: Boole
 private object DesktopUpdateInstaller : UpdateInstaller {
     override val management: UpdateManagement = updateManagementFor(
         osName = System.getProperty("os.name").orEmpty(),
-        isFlatpak = File("/.flatpak-info").isFile,
     )
 
     override suspend fun checkForUpdate(channel: UpdateChannel): UpdateAvailability =
@@ -56,12 +55,12 @@ private object DesktopUpdateInstaller : UpdateInstaller {
 /**
  * Decide whether the desktop app updates itself or defers to Flatpak.
  *
- * Only Linux can be a Flatpak client. The sandbox marker is a file rather than
- * an environment variable so flatpak-spawn or a manually exported FLATPAK_ID
- * cannot make a host installation disable its updater.
+ * Linux is distributed only as a Flatpak, so every Linux desktop build defers
+ * updates to Flatpak. Windows keeps the built-in updater; Android supplies its
+ * own platform implementation.
  */
-internal fun updateManagementFor(osName: String, isFlatpak: Boolean): UpdateManagement = when {
-    osName.startsWith("Linux", ignoreCase = true) && isFlatpak -> UpdateManagement.FLATPAK
+internal fun updateManagementFor(osName: String): UpdateManagement = when {
+    osName.startsWith("Linux", ignoreCase = true) -> UpdateManagement.FLATPAK
     else -> UpdateManagement.BUILT_IN
 }
 

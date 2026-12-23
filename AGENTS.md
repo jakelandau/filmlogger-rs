@@ -586,10 +586,11 @@ exit, runs the new Inno Setup installer silently (`/VERYSILENT
 the installed executable through the uninstall registry (`InstallLocation`,
 normalizing Inno Setup's trailing backslash) and relaunches it through
 `explorer.exe` at the user's normal integrity level.
-Flatpak installs are managed by Flatpak: `updateInstaller().management` is
-`FLATPAK` when `/.flatpak-info` exists on Linux, the startup check is skipped,
-Settings shows Flatpak update guidance instead of the channel picker/button,
-and neither `checkForUpdate` nor `installUpdate` downloads from GitHub.
+Linux desktop builds are Flatpak-only and always defer updates to Flatpak:
+`updateInstaller().management` is `FLATPAK` on Linux, the startup check is
+skipped, Settings shows Flatpak update guidance instead of the channel
+picker/button, and neither `checkForUpdate` nor `installUpdate` downloads from
+GitHub. The in-app channel setting applies only to Windows and Android.
 Android opens the release APK URL in the
 browser and the user installs it there; the app must not declare
 `REQUEST_INSTALL_PACKAGES` or invoke the package installer itself, because

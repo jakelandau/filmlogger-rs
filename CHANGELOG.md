@@ -274,6 +274,9 @@ rename it to the release version and add the date, for example
 
 ### Fixed
 
+- Wide Logs and Collections layouts no longer leave vertical gaps under shorter
+  cards: both use a staggered two-column layout, matching the Stats tab's
+  independent columns.
 - Windows in-app updates relaunch FilmLogger instead of opening Documents: the
   update helper normalizes Inno Setup's trailing `InstallLocation` backslash
   before handing the executable path to Explorer.

@@ -21,6 +21,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items as staggeredItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -577,15 +581,15 @@ private fun CollectionsList(
             .thenBy { it.name.lowercase() },
     )
 
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(if (wide) 2 else 1),
+    LazyVerticalStaggeredGrid(
+        columns = StaggeredGridCells.Fixed(if (wide) 2 else 1),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalItemSpacing = 12.dp,
     ) {
         if (!loading && error != null && failedCount > 0) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            item(span = StaggeredGridItemSpan.FullLine) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -601,7 +605,7 @@ private fun CollectionsList(
             }
         }
         if (search.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            item(span = StaggeredGridItemSpan.FullLine) {
                 Text(
                     "$completed of ${grouped.size} collections completed",
                     style = MaterialTheme.typography.bodyMedium,
@@ -609,7 +613,7 @@ private fun CollectionsList(
                 )
             }
         }
-        items(ordered, key = { it.id }) { collection ->
+        staggeredItems(ordered, key = { it.id }) { collection ->
             CollectionCard(
                 collection = collection,
                 libraryByTmdb = libraryByTmdb,

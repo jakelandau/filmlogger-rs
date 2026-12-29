@@ -87,7 +87,9 @@ Compose client:
 - Responsive layout: below 600 dp (`CompactWidth`) the shell uses the bottom
   navigation and the Logs and Films lists stay single-column; at 600 dp and
   wider it uses the navigation rail and those lists lay out two cards per row
-  (section headers and empty states span the full width).
+  (section headers and empty states span the full width). Log cards and
+  collections use a staggered two-column layout so varying card heights do not
+  leave gaps between rows; the Films seen/bucket lists stay on a fixed grid.
 - `shared/src/jvmCommonMain/Platform.kt` — `platform()` seam: database/cache
   paths, bundled-asset streams, and URL opening.
 - Other seams: `PlatformBackHandler`, `DateTimePickerButton`,
